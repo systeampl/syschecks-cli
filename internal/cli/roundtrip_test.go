@@ -173,17 +173,18 @@ func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 
 // TestRoundTripNotificationGetYAMLPreservesMaskOnApply verifies that
 // `notification get <id> -o yaml | apply -f -` preserves the backend's "******"
-// secret mask in config so _unmask_config keeps stored secrets intact, and that
-// a nested null secret is normalized to "******" rather than sent as null.
+// secret mask in config so _unmask_config keeps stored secrets intact, while
+// leaving unset null secret keys (e.g. webhook_secret: null) as null so the
+// backend does not reject the update with 400.
 func TestRoundTripNotificationGetYAMLPreservesMaskOnApply(t *testing.T) {
 	api := newFakeAPI(t)
 	api.On("GET", "/api/notification-channels/3", 200, map[string]any{
 		"id": 3, "name": "ops-webhook", "channel_type": "webhook", "is_active": true,
 		"organization_id": 1, "created_at": "2026-01-01T00:00:00Z",
 		"config": map[string]any{
-			"url":    "******",
-			"method": "POST",
-			"secret": nil,
+			"url":            "******",
+			"method":         "POST",
+			"webhook_secret": nil,
 		},
 	})
 
@@ -197,7 +198,7 @@ func TestRoundTripNotificationGetYAMLPreservesMaskOnApply(t *testing.T) {
 		return 200, map[string]any{
 			"id": 3, "name": "ops-webhook", "channel_type": "webhook", "is_active": true,
 			"organization_id": 1, "created_at": "2026-01-01T00:00:00Z",
-			"config": map[string]any{"url": "******", "method": "POST"},
+			"config": map[string]any{"url": "******", "method": "POST", "webhook_secret": nil},
 		}
 	})
 
@@ -211,8 +212,9 @@ func TestRoundTripNotificationGetYAMLPreservesMaskOnApply(t *testing.T) {
 	if cfg["url"] != "******" {
 		t.Fatalf("notification PUT config.url = %#v, want \"******\" preserved for backend _unmask_config", cfg["url"])
 	}
-	if cfg["secret"] != "******" {
-		t.Fatalf("notification PUT config.secret = %#v, want \"******\" (never null)", cfg["secret"])
+	ws, exists := cfg["webhook_secret"]
+	if !exists || ws != nil {
+		t.Fatalf("notification PUT config.webhook_secret = %#v (exists=%v), want nil left untouched", ws, exists)
 	}
 	if cfg["method"] != "POST" {
 		t.Fatalf("notification PUT config.method = %#v, want POST", cfg["method"])

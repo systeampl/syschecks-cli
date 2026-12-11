@@ -165,7 +165,9 @@ func TestApplyUnwrapsSingleElementArrayForBackwardsCompat(t *testing.T) {
 }
 
 func TestApplyUpdateSanitizesSecretsPerResourceKind(t *testing.T) {
-	// 1) check: strips top-level and nested null/masked secret fields only.
+	// 1) check: omits any secret field that is nil, a placeholder, or a map
+	// containing any nil/placeholder entry (backend replaces secret maps whole);
+	// leaves clean secret maps and non-secret fields untouched.
 	checkBody := map[string]any{
 		"name":                 "keep",
 		"description":          "***", // non-secret field must NOT be stripped
@@ -173,44 +175,55 @@ func TestApplyUpdateSanitizesSecretsPerResourceKind(t *testing.T) {
 		"db_password":          "******",
 		"ftp_password":         "***",
 		"http_form_login_data": map[string]any{"password": nil},
-		"api_scenario_secrets": map[string]any{"api_key": nil, "live": "real-val"},
+		"api_scenario_secrets": map[string]any{"A": "***", "B": "new"},
+		"http_headers":         map[string]any{"X-Env": "prod"},
 	}
 	sanitizeUpdateSecrets("check", checkBody)
 	if checkBody["description"] != "***" {
 		t.Fatalf("check non-secret description was unexpectedly modified: %#v", checkBody)
 	}
-	for _, k := range []string{"auth_password", "db_password", "ftp_password", "http_form_login_data"} {
+	for _, k := range []string{"auth_password", "db_password", "ftp_password", "http_form_login_data", "api_scenario_secrets"} {
 		if _, ok := checkBody[k]; ok {
-			t.Fatalf("check update must strip %q: %#v", k, checkBody)
+			t.Fatalf("check update must omit whole secret field %q when nil/placeholder is present: %#v", k, checkBody)
 		}
 	}
-	scen, _ := checkBody["api_scenario_secrets"].(map[string]any)
-	if _, ok := scen["api_key"]; ok {
-		t.Fatalf("check nested null secret api_key must be stripped: %#v", scen)
-	}
-	if scen["live"] != "real-val" {
-		t.Fatalf("check non-null secret entry must remain: %#v", scen)
+	hdrs, _ := checkBody["http_headers"].(map[string]any)
+	if hdrs["X-Env"] != "prod" {
+		t.Fatalf("check clean http_headers map must remain intact: %#v", checkBody["http_headers"])
 	}
 
-	// 2) notification: preserves "******" mask (required by backend _unmask_config)
-	// and normalizes nested null/placeholder secret keys to "******" instead of sending null.
+	// 2) notification: preserves "******" mask and leaves nil untouched (backend
+	// _unmask_config returns 400 if "******" is sent for an unset secret);
+	// rewrites only non-backend placeholders on SECRET_CONFIG_KEYS to "******",
+	// and does not touch non-backend keys like "password"/"secret"/"token".
 	notifBody := map[string]any{
 		"name": "ops-hook",
 		"config": map[string]any{
-			"url":           "******",
-			"webhook_url":   "******",
-			"secret":        nil,
-			"smtp_password": nil,
-			"api_token":     "***",
-			"channel":       "#ops",
+			"url":            "******",
+			"webhook_url":    "******",
+			"webhook_secret": nil,
+			"smtp_password":  nil,
+			"api_token":      "***",
+			"auth_token":     "<redacted>",
+			"secret":         "***", // not in backend SECRET_CONFIG_KEYS -> untouched
+			"channel":        "#ops",
 		},
 	}
 	sanitizeUpdateSecrets("notification", notifBody)
 	cfg := notifBody["config"].(map[string]any)
-	for _, k := range []string{"url", "webhook_url", "secret", "smtp_password", "api_token"} {
+	for _, k := range []string{"url", "webhook_url", "api_token", "auth_token"} {
 		if cfg[k] != "******" {
 			t.Fatalf("notification config[%q] = %#v, want \"******\"", k, cfg[k])
 		}
+	}
+	for _, k := range []string{"webhook_secret", "smtp_password"} {
+		v, exists := cfg[k]
+		if !exists || v != nil {
+			t.Fatalf("notification config[%q] = %#v (exists=%v), want nil left untouched", k, v, exists)
+		}
+	}
+	if cfg["secret"] != "***" {
+		t.Fatalf("notification non-backend key config.secret = %#v, want \"***\" untouched", cfg["secret"])
 	}
 	if cfg["channel"] != "#ops" {
 		t.Fatalf("notification config channel = %#v, want #ops", cfg["channel"])

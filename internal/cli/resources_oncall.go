@@ -8,14 +8,22 @@ var oncallScheduleCols = []string{"id", "name", "rotation_type", "timezone", "is
 
 var oncallScheduleFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
+	{Name: "rotation-end", JSONKey: "rotation_end", Kind: "string", Required: false, Help: "rotation end timestamp (RFC3339)"},
+	{Name: "rotation-length", JSONKey: "rotation_length", Kind: "int", Required: false, Help: "rotation handoff length"},
+	{Name: "rotation-start", JSONKey: "rotation_start", Kind: "string", Required: false, Help: "rotation start timestamp (RFC3339)"},
 	{Name: "rotation-type", JSONKey: "rotation_type", Kind: "string", Required: false, Help: "rotation type"},
+	{Name: "rotation-unit", JSONKey: "rotation_unit", Kind: "string", Required: false, Help: "rotation handoff unit (hour, day, week)"},
 	{Name: "timezone", JSONKey: "timezone", Kind: "string", Required: false, Help: "timezone"},
 }
 
 var oncallScheduleUpdateFields = []Field{
 	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+	{Name: "rotation-end", JSONKey: "rotation_end", Kind: "string", Required: false, Help: "rotation end timestamp (RFC3339)"},
+	{Name: "rotation-length", JSONKey: "rotation_length", Kind: "int", Required: false, Help: "rotation handoff length"},
+	{Name: "rotation-start", JSONKey: "rotation_start", Kind: "string", Required: false, Help: "rotation start timestamp (RFC3339)"},
 	{Name: "rotation-type", JSONKey: "rotation_type", Kind: "string", Required: false, Help: "rotation type"},
+	{Name: "rotation-unit", JSONKey: "rotation_unit", Kind: "string", Required: false, Help: "rotation handoff unit (hour, day, week)"},
 	{Name: "timezone", JSONKey: "timezone", Kind: "string", Required: false, Help: "timezone"},
 }
 
@@ -23,11 +31,13 @@ var escalationPolicyCols = []string{"id", "name", "is_active", "team_id", "team_
 
 var escalationPolicyFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
+	{Name: "reminder-interval-minutes", JSONKey: "reminder_interval_minutes", Kind: "int", Required: false, Help: "repeat reminder interval in minutes"},
 }
 
 var escalationPolicyUpdateFields = []Field{
 	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+	{Name: "reminder-interval-minutes", JSONKey: "reminder_interval_minutes", Kind: "int", Required: false, Help: "repeat reminder interval in minutes"},
 }
 
 func init() {

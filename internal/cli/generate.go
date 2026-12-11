@@ -20,7 +20,7 @@ const generateProviderTF = `terraform {
   required_providers {
     systeam = {
       source  = "systeampl/systeam"
-      version = "~> 0.2"
+      version = "~> 0.5"
     }
   }
 }

@@ -22,6 +22,7 @@ var maintenanceWindowFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
 	{Name: "notify-before-minutes", JSONKey: "notify_before_minutes", Kind: "int", Required: false, Help: "notify before minutes"},
 	{Name: "organization-id", JSONKey: "organization_id", Kind: "int", Required: false, Help: "organization id"},
+	{Name: "show-on-status-page", JSONKey: "show_on_status_page", Kind: "bool", Required: false, Help: "show maintenance window on public status pages"},
 	{Name: "start-time", JSONKey: "start_time", Kind: "string", Required: true, Help: "start time"},
 	{Name: "timezone", JSONKey: "timezone", Kind: "string", Required: false, Help: "timezone"},
 }
@@ -33,6 +34,7 @@ var maintenanceWindowUpdateFields = []Field{
 	{Name: "is-recurring", JSONKey: "is_recurring", Kind: "bool", Required: false, Help: "is recurring"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
 	{Name: "notify-before-minutes", JSONKey: "notify_before_minutes", Kind: "int", Required: false, Help: "notify before minutes"},
+	{Name: "show-on-status-page", JSONKey: "show_on_status_page", Kind: "bool", Required: false, Help: "show maintenance window on public status pages"},
 	{Name: "start-time", JSONKey: "start_time", Kind: "string", Required: false, Help: "start time"},
 	{Name: "timezone", JSONKey: "timezone", Kind: "string", Required: false, Help: "timezone"},
 }
@@ -49,6 +51,7 @@ var playbookCols = []string{"id", "name", "trigger_type", "is_active", "service_
 // nested/array fields with no flag (-f-only).
 var playbookFields = []Field{
 	{Name: "description", JSONKey: "description", Kind: "string", Required: false, Help: "description"},
+	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
 	{Name: "service-id", JSONKey: "service_id", Kind: "int", Required: false, Help: "service id"},
 	{Name: "suppress-default-notifications", JSONKey: "suppress_default_notifications", Kind: "bool", Required: false, Help: "suppress default notifications"},

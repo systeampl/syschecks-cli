@@ -62,6 +62,8 @@ var checkFields = []Field{
 	{Name: "auth-method", JSONKey: "auth_method", Kind: "string", Required: false, Help: "auth method"},
 	{Name: "auth-password", JSONKey: "auth_password", Kind: "string", Required: false, Help: "auth password"},
 	{Name: "auth-username", JSONKey: "auth_username", Kind: "string", Required: false, Help: "auth username"},
+	{Name: "bot-ua-comparison-enabled", JSONKey: "bot_ua_comparison_enabled", Kind: "bool", Required: false, Help: "alert when search bots receive a different response than browsers"},
+	{Name: "bot-ua-interval", JSONKey: "bot_ua_interval", Kind: "int", Required: false, Help: "seconds between bot user-agent comparisons"},
 	{Name: "content-change-enabled", JSONKey: "content_change_enabled", Kind: "bool", Required: false, Help: "alert when page content changes"},
 	{Name: "content-change-severity", JSONKey: "content_change_severity", Kind: "string", Required: false, Help: "content change severity: notify, degraded, down"},
 	{Name: "content-match-attribute", JSONKey: "content_match_attribute", Kind: "string", Required: false, Help: "attribute to read when content-match-extract=attribute (e.g. href)"},
@@ -151,9 +153,17 @@ var checkFields = []Field{
 	{Name: "url", JSONKey: "url", Kind: "string", Required: false, Help: "url"},
 }
 
+// checkUpdateFields extends checkFields with CheckUpdate-only scalar fields
+// (DNS change detection and DNSSEC validation are accepted on PUT, not POST).
+var checkUpdateFields = append(append([]Field{}, checkFields...),
+	Field{Name: "dns-change-alert-channel-ids", JSONKey: "dns_change_alert_channel_ids", Kind: "string", Required: false, Help: "comma-separated channel IDs for DNS change alerts"},
+	Field{Name: "dns-change-detection-enabled", JSONKey: "dns_change_detection_enabled", Kind: "bool", Required: false, Help: "enable DNS record change detection"},
+	Field{Name: "dns-dnssec-enabled", JSONKey: "dns_dnssec_enabled", Kind: "bool", Required: false, Help: "enable DNSSEC validation"},
+)
+
 func init() {
 	register(&Resource{
-		Name: "check", Cols: checkListCols, Org: OrgParam, Fields: checkFields,
+		Name: "check", Cols: checkListCols, Org: OrgParam, Fields: checkFields, UpdateFields: checkUpdateFields,
 		resolveIDFn: resolveCheckID,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
 			items, err := listChecksPaged(env.Ctx, env, orgID)

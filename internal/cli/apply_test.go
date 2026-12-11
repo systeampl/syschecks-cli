@@ -164,6 +164,43 @@ func TestApplyUnwrapsSingleElementArrayForBackwardsCompat(t *testing.T) {
 	}
 }
 
+func TestApplyUpdateStripsNullAndMaskedSecrets(t *testing.T) {
+	setCrudTestEnv(t)
+	var updatedBody map[string]any
+	r := &Resource{
+		Name: "secres", Cols: []string{"id", "name"}, Org: OrgNone,
+		Fields: []Field{{Name: "name", JSONKey: "name", Kind: "string"}},
+		updateFn: func(env *cmdCtx, o *int, id int, b map[string]any) (map[string]any, error) {
+			updatedBody = b
+			return map[string]any{"id": id, "name": b["name"]}, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	doc := "kind: secres\nid: 5\nname: keep\nauth_password: null\ndb_password: \"******\"\nftp_password: \"***\"\nconfig:\n  webhook_url: \"******\"\n  channel: \"#ops\"\n"
+	path := writeTempFile(t, "secrets.yaml", doc)
+	cmd := newApplyCmd()
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetErr(&buf)
+	cmd.SetArgs([]string{"-f", path})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("apply secrets doc: %v", err)
+	}
+	for _, k := range []string{"auth_password", "db_password", "ftp_password"} {
+		if _, ok := updatedBody[k]; ok {
+			t.Fatalf("update body must strip redacted/null secret %q: %#v", k, updatedBody)
+		}
+	}
+	cfg, _ := updatedBody["config"].(map[string]any)
+	if _, ok := cfg["webhook_url"]; ok {
+		t.Fatalf("update body config must strip masked webhook_url: %#v", cfg)
+	}
+	if cfg["channel"] != "#ops" {
+		t.Fatalf("update body config must keep non-secret channel: %#v", cfg)
+	}
+}
+
 // TestBodyFromFlagsAndFileFlagOverridesFile drives the real `create` leaf
 // (through the factory, exactly like TestFactoryBuildsCrudAndRoutesFlags in
 // crud_test.go) with both -f and an overriding flag set, and checks the flag

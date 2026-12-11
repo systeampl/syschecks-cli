@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	yaml "sigs.k8s.io/yaml"
@@ -110,9 +111,62 @@ func TestRoundTripTeamGetYAMLToApplyUpdate(t *testing.T) {
 	if gotBody == nil || gotBody["name"] != "Platform" || gotBody["description"] != "owns the platform" {
 		t.Fatalf("apply PUT body = %#v, want name=Platform description='owns the platform'", gotBody)
 	}
-	for _, forbidden := range []string{"id", "kind", "member_count"} {
+	for _, forbidden := range []string{"id", "kind", "slug", "member_count"} {
 		if _, ok := gotBody[forbidden]; ok {
 			t.Fatalf("apply PUT body must not carry %q: %#v", forbidden, gotBody)
+		}
+	}
+}
+
+// TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply verifies that secret
+// fields returned by the API are omitted by default in `check get -o json|yaml`,
+// opt-in via `--show-secrets`, and never overwritten during `get | apply -f -`.
+func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
+	api := newFakeAPI(t)
+	api.On("GET", "/api/checks/56", 200, map[string]any{
+		"id": 56, "name": "sec", "type": "http", "status": "UP", "url": "https://example.com",
+		"auth_password":        "super-secret-auth",
+		"auth_bearer_token":    "super-secret-bearer",
+		"db_password":          "super-secret-db",
+		"ftp_password":         "super-secret-ftp",
+		"http_headers":         map[string]any{"Authorization": "Bearer hdr-secret"},
+		"http_form_login_data": map[string]any{"password": "form-secret"},
+		"api_scenario_secrets": map[string]any{"api_key": "scen-secret"},
+		"created_at":           "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+	})
+
+	yamlOut := runCLIOut(t, "check", "get", "56", "-o", "yaml")
+	jsonOut := runCLIOut(t, "check", "get", "56", "-o", "json")
+	for _, secret := range []string{"super-secret-auth", "super-secret-bearer", "super-secret-db", "super-secret-ftp", "hdr-secret", "form-secret", "scen-secret"} {
+		if strings.Contains(yamlOut, secret) || strings.Contains(jsonOut, secret) {
+			t.Fatalf("check get leaked secret %q by default", secret)
+		}
+	}
+
+	// Explicit --show-secrets includes them when requested.
+	shownOut := runCLIOut(t, "check", "get", "56", "-o", "json", "--show-secrets")
+	if !strings.Contains(shownOut, "super-secret-auth") || !strings.Contains(shownOut, "super-secret-db") {
+		t.Fatalf("check get --show-secrets did not include secret fields: %s", shownOut)
+	}
+
+	// Round-tripping the redacted YAML through apply must omit all secret fields
+	// so server-side secrets are preserved rather than cleared or overwritten.
+	var gotBody map[string]any
+	api.OnRequest("PUT", "/api/checks/56", func(r *http.Request) (int, any) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decoding apply PUT body: %v", err)
+		}
+		return 200, map[string]any{
+			"id": 56, "name": "sec", "type": "http", "status": "UP", "url": "https://example.com",
+			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+		}
+	})
+	if _, err := runCLI(t, yamlOut, "apply", "-f", "-"); err != nil {
+		t.Fatalf("apply redacted check yaml: %v", err)
+	}
+	for k := range checkSecretFields {
+		if _, present := gotBody[k]; present {
+			t.Fatalf("apply PUT body must not send omitted secret field %q: %#v", k, gotBody)
 		}
 	}
 }

@@ -218,8 +218,24 @@ func newCheckCmd() *cobra.Command {
 	return c
 }
 
+// checkSecretFields lists CheckResponse JSON keys that carry credentials or
+// write-only secrets (aligned with internal/generate/schema.go Secret attrs).
+// `check get` omits these by default so secrets never spill into terminals,
+// pipes, or CI logs, and `check get -o yaml | apply -f -` never overwrites
+// server-side secrets with nulls or mask placeholders.
+var checkSecretFields = map[string]bool{
+	"api_scenario_secrets": true,
+	"auth_bearer_token":    true,
+	"auth_password":        true,
+	"db_password":          true,
+	"ftp_password":         true,
+	"http_form_login_data": true,
+	"http_headers":         true,
+}
+
 func newCheckGetCmd() *cobra.Command {
-	return &cobra.Command{
+	var showSecrets bool
+	c := &cobra.Command{
 		Use:   "get <id|name>",
 		Short: "Show a single check",
 		Args:  cobra.ExactArgs(1),
@@ -240,9 +256,16 @@ func newCheckGetCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("encoding check %d: %v", id, err)
 			}
+			if !showSecrets {
+				for k := range checkSecretFields {
+					delete(item, k)
+				}
+			}
 			return renderOne(env, checkGetCols, withKind("check", item))
 		},
 	}
+	c.Flags().BoolVar(&showSecrets, "show-secrets", false, "include secret fields (passwords, tokens, headers) in json/yaml output")
+	return c
 }
 
 func newCheckRunCmd() *cobra.Command {

@@ -179,12 +179,53 @@ func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, erro
 		if r.updateFn == nil {
 			return nil, clierr.Config("%s does not support update", kind)
 		}
+		stripRedactedUpdateSecrets(body)
 		return r.updateFn(env, orgID, id, body)
 	}
 	if r.createFn == nil {
 		return nil, clierr.Config("%s does not support create", kind)
 	}
 	return r.createFn(env, orgID, body)
+}
+
+// isRedactedPlaceholder reports whether v is a mask sentinel returned by the
+// backend (e.g. "******" on notification channel configs) or a manual redacted
+// placeholder that must never overwrite a real secret on update.
+func isRedactedPlaceholder(v any) bool {
+	s, ok := v.(string)
+	if !ok {
+		return false
+	}
+	switch s {
+	case "***", "******", "<redacted>", "[REDACTED]":
+		return true
+	default:
+		return false
+	}
+}
+
+// stripRedactedUpdateSecrets removes nil/masked secret fields and masked
+// nested map entries (such as notification channel config keys carrying
+// "******") from an apply update payload so round-trips preserve existing
+// server-side secrets.
+func stripRedactedUpdateSecrets(body map[string]any) {
+	for k, v := range body {
+		if checkSecretFields[k] && (v == nil || isRedactedPlaceholder(v)) {
+			delete(body, k)
+			continue
+		}
+		if isRedactedPlaceholder(v) {
+			delete(body, k)
+			continue
+		}
+		if sub, ok := v.(map[string]any); ok {
+			for sk, sv := range sub {
+				if isRedactedPlaceholder(sv) {
+					delete(sub, sk)
+				}
+			}
+		}
+	}
 }
 
 // toIntID normalizes a document's "id" value (a float64 after the YAML->JSON

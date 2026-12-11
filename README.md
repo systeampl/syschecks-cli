@@ -212,8 +212,9 @@ Exit codes follow a fixed contract so `syschecks` composes cleanly in CI:
 | Code | Meaning |
 |------|---------|
 | `0`  | success |
-| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status, `check run --wait` settled DOWN) |
-| `2`  | everything else: config, auth, API, or usage errors |
+| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status) |
+| `2`  | everything else: config, auth, API, timeout, or usage errors |
+| `3`  | completed without run correlation (`check run --wait` observed a newer result, but `run-now` does not return a run token to prove it belongs to the triggered run) |
 
 ## `probe` and `verify` are client-side
 

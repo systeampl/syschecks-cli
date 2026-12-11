@@ -282,30 +282,27 @@ func newCheckRunCmd() *cobra.Command {
 					status:    before.Status,
 				}
 			}
-			raw, err := env.SDK.Checks.RunCheckNow(waitCtx, id)
-			if err != nil {
+			if _, err := env.SDK.Checks.RunCheckNow(waitCtx, id); err != nil {
 				return clierr.Config("running check %d: %v", id, err)
 			}
 			if !wait {
 				fmt.Fprintf(cmd.OutOrStdout(), "triggered check %d\n", id)
 				return nil
 			}
-			baseline.runID, baseline.queuedAt = parseRunNowMeta(raw)
 			status, err := waitForCheckSettle(waitCtx, env, id, baseline)
 			if err != nil {
 				return err
 			}
-			if baseline.runID == "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "Note: run-now did not return a run_id; result reflects the next observed check completion and may belong to an overlapping scheduled probe")
-			}
 			fmt.Fprintf(cmd.OutOrStdout(), "check %d is %s\n", id, status)
-			if status == models.DOWN {
-				return clierr.Fail("check %d is DOWN", id)
-			}
-			return nil
+			// POST /api/checks/{id}/run-now currently returns only {queued, check_id,
+			// check_type} without a run correlation token, so the observed completion
+			// may belong to an overlapping scheduled probe rather than this trigger.
+			// Exit with distinct code 3 instead of 0/1 until the backend returns a
+			// correlated execution identifier.
+			return clierr.Uncorrelated("check %d observed %s, but run-now does not return a run token to correlate this result with the triggered run", id, status)
 		},
 	}
-	c.Flags().BoolVar(&wait, "wait", false, "wait for the next check result after triggering (correlates by run_id when returned by the API)")
+	c.Flags().BoolVar(&wait, "wait", false, "wait for the next check result after triggering (exits 3 while run-now lacks a run correlation token)")
 	c.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "max time to wait with --wait (bounds HTTP calls and polling)")
 	return c
 }
@@ -314,28 +311,6 @@ type checkRunBaseline struct {
 	lastPing  string
 	updatedAt string
 	status    models.CheckStatus
-	runID     string
-	queuedAt  *time.Time
-}
-
-// parseRunNowMeta extracts optional correlation metadata from POST /run-now.
-func parseRunNowMeta(raw json.RawMessage) (runID string, queuedAt *time.Time) {
-	if len(raw) == 0 {
-		return "", nil
-	}
-	var meta struct {
-		RunID    string `json:"run_id"`
-		QueuedAt string `json:"queued_at"`
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return "", nil
-	}
-	if meta.QueuedAt != "" {
-		if t, err := time.Parse(time.RFC3339Nano, meta.QueuedAt); err == nil {
-			queuedAt = &t
-		}
-	}
-	return meta.RunID, queuedAt
 }
 
 // isTerminalCheckStatus reports whether s is a settled post-run status.
@@ -343,29 +318,15 @@ func isTerminalCheckStatus(s models.CheckStatus) bool {
 	return s == models.UP || s == models.DOWN || s == models.DEGRADED
 }
 
-// checkRunCompleted reports whether c reflects completion after baseline.
-// When run-now returned a run_id, completion requires an exact current_run_id
-// match so an overlapping scheduled probe cannot satisfy --wait. When the
-// server omits run_id, completion requires a newer last_ping (or updated_at
-// when last_ping is absent) and rejects results whose inferred start time
-// (last_ping - last_duration) precedes server queued_at.
+// checkRunCompleted reports whether c reflects a newer check execution than
+// baseline: a newer last_ping with a terminal status, or (when last_ping is
+// absent) a changed updated_at or transition from a non-terminal status.
 func checkRunCompleted(b checkRunBaseline, c *models.CheckResponse) bool {
 	if !isTerminalCheckStatus(c.Status) {
 		return false
 	}
-	if b.runID != "" {
-		return deref(c.CurrentRunId) == b.runID
-	}
 	curLastPing := deref(c.LastPing)
 	if curLastPing != "" {
-		if b.queuedAt != nil && c.LastDuration != nil {
-			if curT, err := time.Parse(time.RFC3339Nano, curLastPing); err == nil {
-				probeStart := curT.Add(-time.Duration(*c.LastDuration) * time.Millisecond)
-				if probeStart.Before(*b.queuedAt) {
-					return false
-				}
-			}
-		}
 		if b.lastPing == "" {
 			return true
 		}

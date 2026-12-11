@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// TestCheckRunWaitDownReturnsExitCode1 is the load-bearing CI contract for
-// this task: `check run <id> --wait` must exit 1 when the check settles DOWN.
-func TestCheckRunWaitDownReturnsExitCode1(t *testing.T) {
+// TestCheckRunWaitDownExitsCode3Uncorrelated checks that while run-now returns
+// no correlation token, observing a newer DOWN result prints the status on
+// stdout, notes the lack of correlation on stderr, and exits 3 (not 0 or 1).
+func TestCheckRunWaitDownExitsCode3Uncorrelated(t *testing.T) {
 	prev := checkSettlePollInterval
 	checkSettlePollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { checkSettlePollInterval = prev })
@@ -19,7 +20,7 @@ func TestCheckRunWaitDownReturnsExitCode1(t *testing.T) {
 	var triggered bool
 	api.OnRequest("POST", "/api/checks/5/run-now", func(*http.Request) (int, any) {
 		triggered = true
-		return 200, map[string]any{"queued": true}
+		return 200, map[string]any{"queued": true, "check_id": 5, "check_type": "uptime"}
 	})
 	api.OnRequest("GET", "/api/checks/5", func(*http.Request) (int, any) {
 		if !triggered {
@@ -34,13 +35,19 @@ func TestCheckRunWaitDownReturnsExitCode1(t *testing.T) {
 		}
 	})
 
-	err := runCLIErr(t, "check", "run", "5", "--wait", "--timeout", "2s")
-	if got := exitCode(err); got != 1 {
-		t.Fatalf("exit code = %d, want 1 (assertion failed): err=%v", got, err)
+	stdout, stderr, code := runCLISeparate(t, "check", "run", "5", "--wait", "--timeout", "2s")
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3 (uncorrelated): stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "check 5 is DOWN") {
+		t.Fatalf("expected DOWN status on stdout, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "correlate") {
+		t.Fatalf("expected correlation notice on stderr, got %q", stderr)
 	}
 }
 
-func TestCheckRunWaitUpSucceeds(t *testing.T) {
+func TestCheckRunWaitUpExitsCode3Uncorrelated(t *testing.T) {
 	prev := checkSettlePollInterval
 	checkSettlePollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { checkSettlePollInterval = prev })
@@ -49,7 +56,7 @@ func TestCheckRunWaitUpSucceeds(t *testing.T) {
 	var triggered bool
 	api.OnRequest("POST", "/api/checks/7/run-now", func(*http.Request) (int, any) {
 		triggered = true
-		return 200, map[string]any{"queued": true}
+		return 200, map[string]any{"queued": true, "check_id": 7, "check_type": "uptime"}
 	})
 	api.OnRequest("GET", "/api/checks/7", func(*http.Request) (int, any) {
 		lp := "2026-01-01T00:00:00Z"
@@ -62,9 +69,15 @@ func TestCheckRunWaitUpSucceeds(t *testing.T) {
 		}
 	})
 
-	out := runCLIOut(t, "check", "run", "7", "--wait", "--timeout", "2s")
-	if !strings.Contains(out, "UP") {
-		t.Fatalf("check run --wait output = %q", out)
+	stdout, stderr, code := runCLISeparate(t, "check", "run", "7", "--wait", "--timeout", "2s")
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3 (uncorrelated): stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "check 7 is UP") {
+		t.Fatalf("check run --wait stdout = %q", stdout)
+	}
+	if !strings.Contains(stderr, "correlate") {
+		t.Fatalf("expected correlation notice on stderr, got %q", stderr)
 	}
 }
 
@@ -74,7 +87,7 @@ func TestCheckRunWaitWaitsPastStaleResultAndTimesOut(t *testing.T) {
 	t.Cleanup(func() { checkSettlePollInterval = prev })
 
 	api := newFakeAPI(t)
-	api.On("POST", "/api/checks/8/run-now", 200, map[string]any{"queued": true})
+	api.On("POST", "/api/checks/8/run-now", 200, map[string]any{"queued": true, "check_id": 8, "check_type": "uptime"})
 	api.On("GET", "/api/checks/8", 200, map[string]any{
 		"id": 8, "name": "stale", "status": "UP", "last_ping": "2026-01-01T00:00:00Z",
 		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
@@ -83,93 +96,6 @@ func TestCheckRunWaitWaitsPastStaleResultAndTimesOut(t *testing.T) {
 	err := runCLIErr(t, "check", "run", "8", "--wait", "--timeout", "50ms")
 	if got := exitCode(err); got != 2 {
 		t.Fatalf("stale check run --wait exit code = %d, want 2 (timeout): err=%v", got, err)
-	}
-}
-
-func TestCheckRunWaitCorrelatesRunIDAcrossInterleavedProbe(t *testing.T) {
-	prev := checkSettlePollInterval
-	checkSettlePollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { checkSettlePollInterval = prev })
-
-	api := newFakeAPI(t)
-	var polls int
-	api.On("POST", "/api/checks/11/run-now", 200, map[string]any{"queued": true, "run_id": "run-ours"})
-	api.OnRequest("GET", "/api/checks/11", func(*http.Request) (int, any) {
-		polls++
-		switch polls {
-		case 1: // baseline before trigger
-			return 200, map[string]any{
-				"id": 11, "name": "api", "status": "UP", "last_ping": "2026-01-01T00:00:00Z",
-				"current_run_id": "run-old", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
-			}
-		case 2: // overlapping scheduled probe finishes with newer last_ping but wrong run_id
-			return 200, map[string]any{
-				"id": 11, "name": "api", "status": "UP", "last_ping": "2026-01-01T00:00:03Z",
-				"current_run_id": "run-scheduled", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:03Z", "uuid": "u",
-			}
-		default: // our correlated run finishes DOWN
-			return 200, map[string]any{
-				"id": 11, "name": "api", "status": "DOWN", "last_ping": "2026-01-01T00:00:05Z",
-				"current_run_id": "run-ours", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:05Z", "uuid": "u",
-			}
-		}
-	})
-
-	stdout, stderr, code := runCLISeparate(t, "check", "run", "11", "--wait", "--timeout", "2s")
-	if code != 1 {
-		t.Fatalf("correlated interleaved run: code=%d, want 1 (stdout=%q stderr=%q)", code, stdout, stderr)
-	}
-	if !strings.Contains(stdout, "check 11 is DOWN") {
-		t.Fatalf("expected DOWN status on stdout, got %q", stdout)
-	}
-	if strings.Contains(stderr, "did not return a run_id") {
-		t.Fatalf("unexpected uncorrelated notice when run_id was returned: %q", stderr)
-	}
-	if polls < 3 {
-		t.Fatalf("expected at least 3 GET polls (baseline + ignored scheduled + ours), got %d", polls)
-	}
-}
-
-func TestCheckRunWaitRejectsProbeStartedBeforeQueuedAtAndWarnsWithoutRunID(t *testing.T) {
-	prev := checkSettlePollInterval
-	checkSettlePollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { checkSettlePollInterval = prev })
-
-	api := newFakeAPI(t)
-	var polls int
-	api.On("POST", "/api/checks/12/run-now", 200, map[string]any{
-		"queued": true, "queued_at": "2026-01-01T00:00:04Z",
-	})
-	api.OnRequest("GET", "/api/checks/12", func(*http.Request) (int, any) {
-		polls++
-		switch polls {
-		case 1:
-			return 200, map[string]any{
-				"id": 12, "name": "api", "status": "UP", "last_ping": "2026-01-01T00:00:00Z",
-				"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
-			}
-		case 2: // finished at :05 but took 3000ms -> started at :02 (< queued_at :04), must ignore
-			return 200, map[string]any{
-				"id": 12, "name": "api", "status": "UP", "last_ping": "2026-01-01T00:00:05Z", "last_duration": 3000,
-				"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:05Z", "uuid": "u",
-			}
-		default: // finished at :06, took 500ms -> started at :05.5 (>= queued_at :04)
-			return 200, map[string]any{
-				"id": 12, "name": "api", "status": "UP", "last_ping": "2026-01-01T00:00:06Z", "last_duration": 500,
-				"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:06Z", "uuid": "u",
-			}
-		}
-	})
-
-	stdout, stderr, code := runCLISeparate(t, "check", "run", "12", "--wait", "--timeout", "2s")
-	if code != 0 || !strings.Contains(stdout, "check 12 is UP") {
-		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if !strings.Contains(stderr, "did not return a run_id") {
-		t.Fatalf("expected uncorrelated notice on stderr, got %q", stderr)
-	}
-	if polls < 3 {
-		t.Fatalf("expected pre-queued overlapping probe to be skipped, polls=%d", polls)
 	}
 }
 
@@ -182,7 +108,7 @@ func TestCheckRunWaitNilLastPingCompletesOnUpdatedAtChange(t *testing.T) {
 	var triggered bool
 	api.OnRequest("POST", "/api/checks/13/run-now", func(*http.Request) (int, any) {
 		triggered = true
-		return 200, map[string]any{"queued": true}
+		return 200, map[string]any{"queued": true, "check_id": 13, "check_type": "uptime"}
 	})
 	api.OnRequest("GET", "/api/checks/13", func(*http.Request) (int, any) {
 		upd := "2026-01-01T00:00:00Z"
@@ -196,8 +122,8 @@ func TestCheckRunWaitNilLastPingCompletesOnUpdatedAtChange(t *testing.T) {
 	})
 
 	stdout, _, code := runCLISeparate(t, "check", "run", "13", "--wait", "--timeout", "2s")
-	if code != 0 || !strings.Contains(stdout, "check 13 is UP") {
-		t.Fatalf("nil last_ping wait: code=%d stdout=%q", code, stdout)
+	if code != 3 || !strings.Contains(stdout, "check 13 is UP") {
+		t.Fatalf("nil last_ping wait: code=%d stdout=%q, want 3 and UP", code, stdout)
 	}
 }
 

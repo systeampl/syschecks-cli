@@ -164,40 +164,63 @@ func TestApplyUnwrapsSingleElementArrayForBackwardsCompat(t *testing.T) {
 	}
 }
 
-func TestApplyUpdateStripsNullAndMaskedSecrets(t *testing.T) {
-	setCrudTestEnv(t)
-	var updatedBody map[string]any
-	r := &Resource{
-		Name: "secres", Cols: []string{"id", "name"}, Org: OrgNone,
-		Fields: []Field{{Name: "name", JSONKey: "name", Kind: "string"}},
-		updateFn: func(env *cmdCtx, o *int, id int, b map[string]any) (map[string]any, error) {
-			updatedBody = b
-			return map[string]any{"id": id, "name": b["name"]}, nil
-		},
+func TestApplyUpdateSanitizesSecretsPerResourceKind(t *testing.T) {
+	// 1) check: strips top-level and nested null/masked secret fields only.
+	checkBody := map[string]any{
+		"name":                 "keep",
+		"description":          "***", // non-secret field must NOT be stripped
+		"auth_password":        nil,
+		"db_password":          "******",
+		"ftp_password":         "***",
+		"http_form_login_data": map[string]any{"password": nil},
+		"api_scenario_secrets": map[string]any{"api_key": nil, "live": "real-val"},
 	}
-	registerTestResource(t, r)
-
-	doc := "kind: secres\nid: 5\nname: keep\nauth_password: null\ndb_password: \"******\"\nftp_password: \"***\"\nconfig:\n  webhook_url: \"******\"\n  channel: \"#ops\"\n"
-	path := writeTempFile(t, "secrets.yaml", doc)
-	cmd := newApplyCmd()
-	var buf bytes.Buffer
-	cmd.SetOut(&buf)
-	cmd.SetErr(&buf)
-	cmd.SetArgs([]string{"-f", path})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("apply secrets doc: %v", err)
+	sanitizeUpdateSecrets("check", checkBody)
+	if checkBody["description"] != "***" {
+		t.Fatalf("check non-secret description was unexpectedly modified: %#v", checkBody)
 	}
-	for _, k := range []string{"auth_password", "db_password", "ftp_password"} {
-		if _, ok := updatedBody[k]; ok {
-			t.Fatalf("update body must strip redacted/null secret %q: %#v", k, updatedBody)
+	for _, k := range []string{"auth_password", "db_password", "ftp_password", "http_form_login_data"} {
+		if _, ok := checkBody[k]; ok {
+			t.Fatalf("check update must strip %q: %#v", k, checkBody)
 		}
 	}
-	cfg, _ := updatedBody["config"].(map[string]any)
-	if _, ok := cfg["webhook_url"]; ok {
-		t.Fatalf("update body config must strip masked webhook_url: %#v", cfg)
+	scen, _ := checkBody["api_scenario_secrets"].(map[string]any)
+	if _, ok := scen["api_key"]; ok {
+		t.Fatalf("check nested null secret api_key must be stripped: %#v", scen)
+	}
+	if scen["live"] != "real-val" {
+		t.Fatalf("check non-null secret entry must remain: %#v", scen)
+	}
+
+	// 2) notification: preserves "******" mask (required by backend _unmask_config)
+	// and normalizes nested null/placeholder secret keys to "******" instead of sending null.
+	notifBody := map[string]any{
+		"name": "ops-hook",
+		"config": map[string]any{
+			"url":           "******",
+			"webhook_url":   "******",
+			"secret":        nil,
+			"smtp_password": nil,
+			"api_token":     "***",
+			"channel":       "#ops",
+		},
+	}
+	sanitizeUpdateSecrets("notification", notifBody)
+	cfg := notifBody["config"].(map[string]any)
+	for _, k := range []string{"url", "webhook_url", "secret", "smtp_password", "api_token"} {
+		if cfg[k] != "******" {
+			t.Fatalf("notification config[%q] = %#v, want \"******\"", k, cfg[k])
+		}
 	}
 	if cfg["channel"] != "#ops" {
-		t.Fatalf("update body config must keep non-secret channel: %#v", cfg)
+		t.Fatalf("notification config channel = %#v, want #ops", cfg["channel"])
+	}
+
+	// 3) other kinds: completely untouched even if a field literally holds "***".
+	otherBody := map[string]any{"name": "t", "description": "***", "secret": nil}
+	sanitizeUpdateSecrets("team", otherBody)
+	if otherBody["description"] != "***" {
+		t.Fatalf("non-check/non-notification resource was modified: %#v", otherBody)
 	}
 }
 

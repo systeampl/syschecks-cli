@@ -170,3 +170,51 @@ func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 		}
 	}
 }
+
+// TestRoundTripNotificationGetYAMLPreservesMaskOnApply verifies that
+// `notification get <id> -o yaml | apply -f -` preserves the backend's "******"
+// secret mask in config so _unmask_config keeps stored secrets intact, and that
+// a nested null secret is normalized to "******" rather than sent as null.
+func TestRoundTripNotificationGetYAMLPreservesMaskOnApply(t *testing.T) {
+	api := newFakeAPI(t)
+	api.On("GET", "/api/notification-channels/3", 200, map[string]any{
+		"id": 3, "name": "ops-webhook", "channel_type": "webhook", "is_active": true,
+		"organization_id": 1, "created_at": "2026-01-01T00:00:00Z",
+		"config": map[string]any{
+			"url":    "******",
+			"method": "POST",
+			"secret": nil,
+		},
+	})
+
+	yamlOut := runCLIOut(t, "notification", "get", "3", "-o", "yaml")
+
+	var gotBody map[string]any
+	api.OnRequest("PUT", "/api/notification-channels/3", func(r *http.Request) (int, any) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decoding notification apply PUT body: %v", err)
+		}
+		return 200, map[string]any{
+			"id": 3, "name": "ops-webhook", "channel_type": "webhook", "is_active": true,
+			"organization_id": 1, "created_at": "2026-01-01T00:00:00Z",
+			"config": map[string]any{"url": "******", "method": "POST"},
+		}
+	})
+
+	if _, err := runCLI(t, yamlOut, "apply", "-f", "-"); err != nil {
+		t.Fatalf("direct pipe notification get -o yaml | apply -f -: %v", err)
+	}
+	cfg, ok := gotBody["config"].(map[string]any)
+	if !ok {
+		t.Fatalf("notification PUT body missing config: %#v", gotBody)
+	}
+	if cfg["url"] != "******" {
+		t.Fatalf("notification PUT config.url = %#v, want \"******\" preserved for backend _unmask_config", cfg["url"])
+	}
+	if cfg["secret"] != "******" {
+		t.Fatalf("notification PUT config.secret = %#v, want \"******\" (never null)", cfg["secret"])
+	}
+	if cfg["method"] != "POST" {
+		t.Fatalf("notification PUT config.method = %#v, want POST", cfg["method"])
+	}
+}

@@ -179,7 +179,7 @@ func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, erro
 		if r.updateFn == nil {
 			return nil, clierr.Config("%s does not support update", kind)
 		}
-		stripRedactedUpdateSecrets(body)
+		sanitizeUpdateSecrets(kind, body)
 		return r.updateFn(env, orgID, id, body)
 	}
 	if r.createFn == nil {
@@ -188,41 +188,97 @@ func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, erro
 	return r.createFn(env, orgID, body)
 }
 
-// isRedactedPlaceholder reports whether v is a mask sentinel returned by the
-// backend (e.g. "******" on notification channel configs) or a manual redacted
-// placeholder that must never overwrite a real secret on update.
+const backendSecretMask = "******"
+
+// notificationSecretConfigKeys mirrors backend SECRET_CONFIG_KEYS
+// (healthchecks-backend/app/api/notification_channels.py) plus generic
+// credential keys from internal/generate/schema.go. Backend _unmask_config
+// requires the client to echo back "******" to preserve a stored secret.
+var notificationSecretConfigKeys = map[string]bool{
+	"access_token":   true,
+	"account_sid":    true,
+	"api_key":        true,
+	"api_token":      true,
+	"auth_id":        true,
+	"auth_token":     true,
+	"bot_token":      true,
+	"client_secret":  true,
+	"connection_id":  true,
+	"password":       true,
+	"routing_key":    true,
+	"secret":         true,
+	"signing_secret": true,
+	"smtp_password":  true,
+	"token":          true,
+	"url":            true,
+	"webhook_secret": true,
+	"webhook_url":    true,
+}
+
+// isRedactedPlaceholder reports whether v is a mask sentinel or manual
+// redaction placeholder that must never overwrite a real secret on update.
 func isRedactedPlaceholder(v any) bool {
 	s, ok := v.(string)
 	if !ok {
 		return false
 	}
 	switch s {
-	case "***", "******", "<redacted>", "[REDACTED]":
+	case "***", backendSecretMask, "<redacted>", "[REDACTED]":
 		return true
 	default:
 		return false
 	}
 }
 
-// stripRedactedUpdateSecrets removes nil/masked secret fields and masked
-// nested map entries (such as notification channel config keys carrying
-// "******") from an apply update payload so round-trips preserve existing
-// server-side secrets.
-func stripRedactedUpdateSecrets(body map[string]any) {
-	for k, v := range body {
-		if checkSecretFields[k] && (v == nil || isRedactedPlaceholder(v)) {
-			delete(body, k)
-			continue
-		}
-		if isRedactedPlaceholder(v) {
-			delete(body, k)
-			continue
-		}
-		if sub, ok := v.(map[string]any); ok {
-			for sk, sv := range sub {
-				if isRedactedPlaceholder(sv) {
-					delete(sub, sk)
+// sanitizeUpdateSecrets protects stored secrets during `apply` updates with
+// per-resource semantics matching the backend:
+//   - check: only checkSecretFields are touched; top-level nil/placeholder
+//     values are omitted, and nested maps (http_form_login_data,
+//     api_scenario_secrets, http_headers) have nil/placeholder entries stripped
+//     (omitting the whole map if all entries were stripped).
+//   - notification: backend _unmask_config requires "******" to be sent back
+//     unchanged to preserve stored secrets; any secret config key whose value
+//     is nil or another redaction placeholder is normalized to "******" so
+//     nested nulls never clear a stored secret.
+//   - all other kinds: untouched.
+func sanitizeUpdateSecrets(kind string, body map[string]any) {
+	switch kind {
+	case "check":
+		for k := range checkSecretFields {
+			v, exists := body[k]
+			if !exists {
+				continue
+			}
+			if v == nil || isRedactedPlaceholder(v) {
+				delete(body, k)
+				continue
+			}
+			if sub, ok := v.(map[string]any); ok {
+				hadEntries := len(sub) > 0
+				for sk, sv := range sub {
+					if sv == nil || isRedactedPlaceholder(sv) {
+						delete(sub, sk)
+					}
 				}
+				if hadEntries && len(sub) == 0 {
+					delete(body, k)
+				}
+			}
+		}
+	case "notification":
+		cfg, ok := body["config"].(map[string]any)
+		if !ok {
+			return
+		}
+		for sk, sv := range cfg {
+			if !notificationSecretConfigKeys[sk] {
+				continue
+			}
+			if sv == backendSecretMask {
+				continue
+			}
+			if sv == nil || isRedactedPlaceholder(sv) {
+				cfg[sk] = backendSecretMask
 			}
 		}
 	}

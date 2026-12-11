@@ -30,10 +30,15 @@ var (
 )
 
 var integrationKeyFields = []Field{
+	{Name: "alert-timeout-seconds", JSONKey: "alert_timeout_seconds", Kind: "int", Required: false, Help: "alert timeout seconds before auto-expiring unrenewed alerts"},
 	{Name: "escalation-policy-id", JSONKey: "escalation_policy_id", Kind: "int", Required: true, Help: "escalation policy id"},
 	{Name: "grouping-type", JSONKey: "grouping_type", Kind: "string", Required: false, Help: "grouping type"},
 	{Name: "grouping-window-seconds", JSONKey: "grouping_window_seconds", Kind: "int", Required: false, Help: "grouping window seconds"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
+}
+
+var integrationKeyUpdateFields = []Field{
+	{Name: "alert-timeout-seconds", JSONKey: "alert_timeout_seconds", Kind: "int", Required: false, Help: "alert timeout seconds before auto-expiring unrenewed alerts"},
 }
 
 func init() {
@@ -85,7 +90,7 @@ func init() {
 	})
 
 	register(&Resource{
-		Name: "integration-key", Cols: integrationKeyCols, ListCols: integrationKeyListCols, Org: OrgArg, Fields: integrationKeyFields,
+		Name: "integration-key", Cols: integrationKeyCols, ListCols: integrationKeyListCols, Org: OrgArg, Fields: integrationKeyFields, UpdateFields: integrationKeyUpdateFields,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
 			raw, err := env.SDK.IntegrationKeys.ListIntegrationKeys(env.Ctx, *orgID)
 			if err != nil {
@@ -93,14 +98,28 @@ func init() {
 			}
 			return extractItems(raw, "integration_keys")
 		},
-		// getFn and updateFn are deliberately nil: the SDK exposes no
-		// GetIntegrationKey/UpdateIntegrationKey endpoint.
+		// getFn is deliberately nil: the API exposes no single-key GET endpoint.
 		createFn: func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error) {
 			b, err := mapToBody[models.IntegrationKeyCreate](body)
 			if err != nil {
 				return nil, err
 			}
 			raw, err := env.SDK.IntegrationKeys.CreateIntegrationKey(env.Ctx, *orgID, b)
+			if err != nil {
+				return nil, err
+			}
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return nil, err
+			}
+			return m, nil
+		},
+		updateFn: func(env *cmdCtx, orgID *int, id int, body map[string]any) (map[string]any, error) {
+			b, err := mapToBody[models.IntegrationKeyUpdate](body)
+			if err != nil {
+				return nil, err
+			}
+			raw, err := env.SDK.IntegrationKeys.UpdateIntegrationKey(env.Ctx, *orgID, id, b)
 			if err != nil {
 				return nil, err
 			}

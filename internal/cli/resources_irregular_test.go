@@ -244,21 +244,24 @@ func TestIntegrationKeyRequiresOrg(t *testing.T) {
 	}
 }
 
-// TestIntegrationKeyHasNoGetOrUpdateSubcommand checks the SDK-shape
-// contract directly: IntegrationKeys exposes no Get/Update endpoint, so
-// getFn/updateFn are both nil and newResourceCmd (crud.go) must not
-// generate either leaf.
-func TestIntegrationKeyHasNoGetOrUpdateSubcommand(t *testing.T) {
+// TestIntegrationKeyHasNoGetSubcommand checks the SDK-shape contract:
+// IntegrationKeys exposes UpdateIntegrationKey (PATCH) so `update` exists,
+// while there is still no single-key GET endpoint so `get` must not exist.
+func TestIntegrationKeyHasNoGetSubcommand(t *testing.T) {
 	c := newResourceCmd(registry["integration-key"])
+	hasUpdate := false
 	for _, sc := range c.Commands() {
-		if sc.Name() == "get" || sc.Name() == "update" {
-			t.Fatalf("integration-key has a %q subcommand, want none (IntegrationKeys has no Get/Update endpoint)", sc.Name())
+		if sc.Name() == "get" {
+			t.Fatalf("integration-key has a %q subcommand, want none (IntegrationKeys has no Get endpoint)", sc.Name())
+		}
+		if sc.Name() == "update" {
+			hasUpdate = true
 		}
 	}
 	if _, _, err := c.Find([]string{"get"}); err == nil {
 		t.Fatal("integration-key: cobra resolved a \"get\" subcommand, want not found")
 	}
-	if _, _, err := c.Find([]string{"update"}); err == nil {
-		t.Fatal("integration-key: cobra resolved an \"update\" subcommand, want not found")
+	if !hasUpdate {
+		t.Fatal("integration-key: missing expected \"update\" subcommand")
 	}
 }

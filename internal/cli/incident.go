@@ -135,6 +135,7 @@ func newIncidentResolveCmd() *cobra.Command {
 
 func newIncidentListCmd() *cobra.Command {
 	var status string
+	var checkID int
 	c := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -149,7 +150,11 @@ func newIncidentListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items, err := listIncidents(cmd, env, orgID)
+			var checkIDPtr *int
+			if cmd.Flags().Changed("check-id") {
+				checkIDPtr = &checkID
+			}
+			items, err := listIncidents(cmd, env, orgID, checkIDPtr)
 			if err != nil {
 				return err
 			}
@@ -172,6 +177,7 @@ func newIncidentListCmd() *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&status, "status", "", "filter by status")
+	c.Flags().IntVar(&checkID, "check-id", 0, "filter by check id (server-side)")
 	return c
 }
 
@@ -185,12 +191,13 @@ const (
 )
 
 // listIncidents walks every page and returns the incidents as raw maps.
-func listIncidents(cmd *cobra.Command, env *cmdCtx, orgID *int) ([]map[string]any, error) {
+func listIncidents(cmd *cobra.Command, env *cmdCtx, orgID *int, checkID *int) ([]map[string]any, error) {
 	var all []map[string]any
 	for page := 0; page < incidentListMaxPages; page++ {
 		offset := page * incidentListPageSize
 		raw, err := env.SDK.Incidents.ListIncidents(cmd.Context(), &models.ListIncidentsParams{
 			OrganizationId: orgID,
+			CheckId:        checkID,
 			Limit:          intPtr(incidentListPageSize),
 			Offset:         intPtr(offset),
 		})

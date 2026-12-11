@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased (v0.4.0)
+## [v0.5.0] - 2026-12-11
+
+### Enhancements
+- Upgraded `github.com/systeampl/syschecks-go` from `v0.5.0` to `v0.6.1` (full parity with pinned Stage 0 curated OpenAPI contract `092977b31a4501727e6a0468b49be86a3de856b4`).
+- Unlocked `status-page create --org`: `--org` (or active context org) now resolves and populates `organization_id` on `StatusPageCreate` instead of exiting with code 2; added `--organization-id`, `--accent-color`, and `--theme` flags to `status-page create`/`update`.
+- Added `integration-key update <id> --alert-timeout-seconds <n>` (in-place PATCH without rotating the token) and `--alert-timeout-seconds` on `integration-key create`.
+- Added server-side `--check-id <id>` filter on `incident list`.
+- Added new backend parity flags: `check create`/`update` (`--bot-ua-comparison-enabled`, `--bot-ua-interval`), `check update` (`--dns-change-detection-enabled`, `--dns-change-alert-channel-ids`, `--dns-dnssec-enabled`), `escalation-policy` (`--reminder-interval-minutes`), `maintenance-window` (`--show-on-status-page`), `oncall-schedule` (`--rotation-start`, `--rotation-end`, `--rotation-length`, `--rotation-unit`), and `playbook create` (`--is-active`).
+- Synchronized `internal/generate/schema.go` 1:1 with `terraform-provider-systeam v0.5.0` (16 new `systeam_check` attributes: `geo_excluded_locations`, `owner_user_id`, `bot_ua_*`, `flap_*`, `pagespeed_*`, `dns_change_*`, `dns_dnssec_enabled`) and bumped generated `provider.tf` constraint to `version = "~> 0.5"`.
+- Replaced legacy example host in `README.md` with `https://syschecks.com` and added `doc_hygiene_test.go` blocking `api.syschecks.*` and `sk_` placeholders in CI.
+
+## [v0.4.0]
 
 ### Breaking Changes
 - Single-resource commands (`<resource> get`, `create`, `update`, `incident get/acknowledge/resolve`, `agent token`, `probe http/tls`, `version`, `auth whoami`, `config current-context`, `verify`) now output a single JSON/YAML object (`{...}`) instead of a 1-element array (`[{...}]`) when `-o json` or `-o yaml` is used. Update scripts that indexed `jq '.[0]'` to read the object directly. `list` commands continue to return arrays.

@@ -47,7 +47,7 @@ Tokens are written to `$XDG_CONFIG_HOME/syschecks/token-<context>` (or `~/.confi
 `syschecks` uses kubectl-style named contexts (`~/.config/syschecks/config.yaml`) to hold an API URL and organization per environment:
 
 ```bash
-syschecks config set-context prod --api-url https://api.syschecks.example.com --org acme
+syschecks config set-context prod --api-url https://syschecks.com --org acme
 syschecks config use-context prod
 syschecks config get-contexts
 syschecks config current-context

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/spf13/cobra"
-	"github.com/systeampl/syschecks-cli/internal/clierr"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -20,14 +19,17 @@ var statusPageCols = []string{"id", "name", "slug", "is_active", "is_public", "c
 // name and slug are the only required fields. check_ids ([]int) is a
 // nested/array field with no flag — it is -f-only.
 var statusPageFields = []Field{
+	{Name: "accent-color", JSONKey: "accent_color", Kind: "string", Required: false, Help: "accent hex color (e.g. #2563eb)"},
 	{Name: "custom-domain", JSONKey: "custom_domain", Kind: "string", Required: false, Help: "custom domain"},
 	{Name: "description", JSONKey: "description", Kind: "string", Required: false, Help: "description"},
-	{Name: "inbound-min-severity", JSONKey: "inbound_min_severity", Kind: "string", Required: false, Help: "inbound min severity"},
+	{Name: "inbound-min-severity", JSONKey: "inbound_min_severity", Kind: "string", Required: false, Help: "inbound min severity (critical, error, warning, info)"},
 	{Name: "is-public", JSONKey: "is_public", Kind: "bool", Required: false, Help: "is public"},
 	{Name: "logo-url", JSONKey: "logo_url", Kind: "string", Required: false, Help: "logo url"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
+	{Name: "organization-id", JSONKey: "organization_id", Kind: "int", Required: false, Help: "organization id (or use --org)"},
 	{Name: "show-inbound-incidents", JSONKey: "show_inbound_incidents", Kind: "bool", Required: false, Help: "show inbound incidents"},
 	{Name: "slug", JSONKey: "slug", Kind: "string", Required: true, Help: "slug"},
+	{Name: "theme", JSONKey: "theme", Kind: "string", Required: false, Help: "default theme palette (light, dark, hacker, cyberpunk)"},
 }
 
 // lifecycleWatchCols is the column set for `lifecycle-watch`
@@ -62,24 +64,25 @@ var lifecycleWatchFields = []Field{
 }
 
 var statusPageUpdateFields = []Field{
+	{Name: "accent-color", JSONKey: "accent_color", Kind: "string", Required: false, Help: "accent hex color (e.g. #2563eb)"},
 	{Name: "custom-domain", JSONKey: "custom_domain", Kind: "string", Required: false, Help: "custom domain"},
 	{Name: "description", JSONKey: "description", Kind: "string", Required: false, Help: "description"},
-	{Name: "inbound-min-severity", JSONKey: "inbound_min_severity", Kind: "string", Required: false, Help: "inbound min severity"},
+	{Name: "inbound-min-severity", JSONKey: "inbound_min_severity", Kind: "string", Required: false, Help: "inbound min severity (critical, error, warning, info)"},
 	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
 	{Name: "is-public", JSONKey: "is_public", Kind: "bool", Required: false, Help: "is public"},
 	{Name: "logo-url", JSONKey: "logo_url", Kind: "string", Required: false, Help: "logo url"},
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+	{Name: "organization-id", JSONKey: "organization_id", Kind: "int", Required: false, Help: "organization id"},
 	{Name: "show-inbound-incidents", JSONKey: "show_inbound_incidents", Kind: "bool", Required: false, Help: "show inbound incidents"},
 	{Name: "slug", JSONKey: "slug", Kind: "string", Required: false, Help: "slug"},
+	{Name: "theme", JSONKey: "theme", Kind: "string", Required: false, Help: "default theme palette (light, dark, hacker, cyberpunk)"},
 }
 
 func init() {
 	register(&Resource{
 		// Org stays OrgNone so get/update/delete do not require resolving a
-		// context org slug. listFn resolves env.Org optionally to pass
-		// ListStatusPagesParams.OrganizationId; createFn rejects an explicit
-		// --org flag because SDK StatusPageCreate has no organization_id field
-		// yet (avoiding a silent drop that would create in the default org).
+		// context org slug. listFn and createFn resolve env.Org optionally to
+		// pass organization_id (now supported by SDK v0.6.x StatusPageCreate).
 		Name: "status-page", Cols: statusPageCols, Org: OrgNone, Fields: statusPageFields, UpdateFields: statusPageUpdateFields,
 		listFn: func(env *cmdCtx, _ *int) ([]map[string]any, error) {
 			var orgID *int
@@ -112,8 +115,12 @@ func init() {
 			return toMap(p)
 		},
 		createFn: func(env *cmdCtx, _ *int, body map[string]any) (map[string]any, error) {
-			if env.OrgFlagSet {
-				return nil, clierr.Config("status-page create does not support --org yet (SDK StatusPageCreate lacks organization_id); omit --org")
+			if _, hasOrg := body["organization_id"]; !hasOrg && env.Org != "" {
+				id, err := resolveOrgIDFromEnv(env)
+				if err != nil {
+					return nil, err
+				}
+				body["organization_id"] = id
 			}
 			b, err := mapToBody[models.StatusPageCreate](body)
 			if err != nil {

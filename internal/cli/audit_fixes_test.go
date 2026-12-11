@@ -172,14 +172,23 @@ func TestStatusPageListAndMaintenanceCreateOrgScope(t *testing.T) {
 		t.Fatalf("status-page get with stale context org = %q", out)
 	}
 
-	// status-page create with explicit --org must error instead of silently dropping it
-	if err := runCLIErr(t, "status-page", "create", "--org", "42", "--name", "S", "--slug", "s"); exitCode(err) != 2 {
-		t.Fatalf("status-page create --org should exit 2, got %v", err)
+	// status-page create with explicit --org now resolves and sends organization_id (unlocked by syschecks-go v0.6.x)
+	var spBody map[string]any
+	api.OnRequest("POST", "/api/status-pages/", func(r *http.Request) (int, any) {
+		_ = json.NewDecoder(r.Body).Decode(&spBody)
+		return 200, map[string]any{
+			"id": 21, "name": "S", "slug": "s", "organization_id": 42, "is_active": true, "is_public": true,
+			"theme": "dark", "accent_color": "#2563eb", "created_at": "2026-01-01T00:00:00Z",
+		}
+	})
+	runCLIOut(t, "status-page", "create", "--org", "42", "--name", "S", "--slug", "s", "--theme", "dark", "--accent-color", "#2563eb")
+	if spBody == nil || spBody["organization_id"] != float64(42) || spBody["theme"] != "dark" || spBody["accent_color"] != "#2563eb" {
+		t.Fatalf("status-page create body = %#v, want organization_id=42, theme=dark, accent_color=#2563eb", spBody)
 	}
 
-	runCLIOut(t, "maintenance-window", "create", "--org", "42", "--name", "upgrade", "--start-time", "2026-01-01T00:00:00Z", "--end-time", "2026-01-01T01:00:00Z")
-	if mwBody == nil || mwBody["organization_id"] != float64(42) {
-		t.Fatalf("maintenance-window create body = %#v, want organization_id=42", mwBody)
+	runCLIOut(t, "maintenance-window", "create", "--org", "42", "--name", "upgrade", "--start-time", "2026-01-01T00:00:00Z", "--end-time", "2026-01-01T01:00:00Z", "--show-on-status-page")
+	if mwBody == nil || mwBody["organization_id"] != float64(42) || mwBody["show_on_status_page"] != true {
+		t.Fatalf("maintenance-window create body = %#v, want organization_id=42 and show_on_status_page=true", mwBody)
 	}
 }
 
@@ -245,5 +254,31 @@ func TestOrgGetAcceptsNumericIDAndApplyHelpClean(t *testing.T) {
 	helpOut, _, code := runCLISeparate(t, "apply", "--help")
 	if code != 0 || strings.Contains(helpOut, "--file get -o yaml") {
 		t.Fatalf("apply --help still has broken flag type: %q", helpOut)
+	}
+}
+
+func TestV050IntegrationKeyUpdateAndIncidentCheckIDFilter(t *testing.T) {
+	api := newFakeAPI(t)
+	var ikPatch map[string]any
+	api.OnRequest("PATCH", "/api/organizations/1/integration-keys/9", func(r *http.Request) (int, any) {
+		_ = json.NewDecoder(r.Body).Decode(&ikPatch)
+		return 200, map[string]any{
+			"id": 9, "name": "prom", "alert_timeout_seconds": 1800, "is_active": true,
+		}
+	})
+	api.On("GET", "/api/incidents", 200, map[string]any{
+		"incidents": []map[string]any{
+			{"start_log_id": 88, "check_id": 392, "check_name": "web", "max_status": "DOWN", "started_at": "2026-01-01T00:00:00Z"},
+		},
+	})
+
+	runCLIOut(t, "--org", "1", "integration-key", "update", "9", "--alert-timeout-seconds", "1800")
+	if ikPatch == nil || ikPatch["alert_timeout_seconds"] != float64(1800) {
+		t.Fatalf("integration-key update body = %#v, want alert_timeout_seconds=1800", ikPatch)
+	}
+
+	runCLIOut(t, "incident", "list", "--check-id", "392", "-o", "json")
+	if got := api.query("GET", "/api/incidents").Get("check_id"); got != "392" {
+		t.Fatalf("incident list --check-id sent check_id=%q, want 392", got)
 	}
 }

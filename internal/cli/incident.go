@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
@@ -9,8 +10,10 @@ import (
 	"github.com/systeampl/syschecks-go/models"
 )
 
-// incidentListCols is the column set for `incident list`.
-var incidentListCols = []string{"id", "check", "status", "started_at"}
+// incidentListCols is the column set for `incident list`. check_id is included
+// alongside id (start_log_id) so callers have both arguments required by
+// `incident get/acknowledge/resolve <check_id> <log_id>`.
+var incidentListCols = []string{"id", "check_id", "check", "status", "started_at"}
 
 // The API names these differently from the columns we print: an incident is identified
 // by the log row that opened it, the check by name, and the status is the worst one the
@@ -133,8 +136,10 @@ func newIncidentResolveCmd() *cobra.Command {
 func newIncidentListCmd() *cobra.Command {
 	var status string
 	c := &cobra.Command{
-		Use:   "list",
-		Short: "List incidents",
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List incidents",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -151,12 +156,13 @@ func newIncidentListCmd() *cobra.Command {
 			var rows []output.Row
 			for _, it := range items {
 				if status != "" {
-					if s, _ := it[incidentStatusField].(string); s != status {
+					if s, _ := it[incidentStatusField].(string); !strings.EqualFold(s, status) {
 						continue
 					}
 				}
 				rows = append(rows, output.Row{
 					"id":         it[incidentIDField],
+					"check_id":   it["check_id"],
 					"check":      it[incidentCheckField],
 					"status":     it[incidentStatusField],
 					"started_at": it["started_at"],

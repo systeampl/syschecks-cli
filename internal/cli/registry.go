@@ -1,6 +1,10 @@
 package cli
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/spf13/cobra"
+)
 
 // OrgMode describes how a resource type takes its organization scope, so the
 // generic command factory (crud.go) knows which org helper to call and
@@ -39,15 +43,17 @@ type Resource struct {
 	// health_status/checks_count that its detail/create/update responses
 	// don't have. Leave nil/empty to have `list` render Cols, same as every
 	// other verb; only set it when list's response type actually differs.
-	ListCols []string
-	Org      OrgMode
-	Fields   []Field // create/update flag set + -f schema
+	ListCols     []string
+	Org          OrgMode
+	Fields       []Field // create (and default update) flag set + -f schema
+	UpdateFields []Field // optional update-specific flag set when Update differs from Create
 
-	listFn   func(env *cmdCtx, orgID *int) ([]map[string]any, error)
-	getFn    func(env *cmdCtx, orgID *int, id int) (map[string]any, error)
-	createFn func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error)
-	updateFn func(env *cmdCtx, orgID *int, id int, body map[string]any) (map[string]any, error)
-	deleteFn func(env *cmdCtx, orgID *int, id int) error
+	listFn      func(env *cmdCtx, orgID *int) ([]map[string]any, error)
+	getFn       func(env *cmdCtx, orgID *int, id int) (map[string]any, error)
+	createFn    func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error)
+	updateFn    func(env *cmdCtx, orgID *int, id int, body map[string]any) (map[string]any, error)
+	deleteFn    func(env *cmdCtx, orgID *int, id int) error
+	resolveIDFn func(cmd *cobra.Command, env *cmdCtx, arg string) (int, error)
 }
 
 // registry is the single source of truth for resource types: name/alias ->

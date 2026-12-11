@@ -13,7 +13,10 @@ func TestCode(t *testing.T) {
 		t.Error("Config → 2")
 	}
 	if Code(errPlain{}) != 2 {
-		t.Error("plain error → 2")
+		t.Error("plain error -> 2")
+	}
+	if Code(Uncorrelated("uncorrelated")) != 3 {
+		t.Error("Uncorrelated -> 3")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -60,51 +61,100 @@ var statusColors = map[string]string{
 	"SUSPENDED": "\x1b[90m",
 }
 
-// colorizeStatuses wraps status words in `rendered` with ANSI colour. It runs
-// AFTER tabwriter has laid the table out: escape sequences are zero-width on a
-// terminal, so adding them here cannot shift the columns, whereas colouring the
-// cells beforehand would have — tabwriter counts the escape bytes as content.
-func colorizeStatuses(rendered string) string {
-	var b strings.Builder
-	for i, line := range strings.Split(rendered, "\n") {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(colorizeLine(line))
-	}
-	return b.String()
+// statusColNames lists column headers whose cells carry check/incident status
+// values eligible for ANSI colouring. Restricting colouring to these columns
+// avoids falsely colouring a check name like "NEW API" while leaving its
+// actual DOWN status uncoloured.
+var statusColNames = map[string]bool{
+	"status":        true,
+	"max_status":    true,
+	"health_status": true,
 }
 
-func colorizeLine(line string) string {
-	fields := strings.Fields(line)
-	for _, f := range fields {
-		color, ok := statusColors[f]
-		if !ok {
+// colorizeStatuses wraps status values in status columns of `rendered` with
+// ANSI colour. It runs AFTER tabwriter has laid the table out: escape
+// sequences are zero-width on a terminal, so adding them here cannot shift
+// the columns.
+func colorizeStatuses(rendered string, cols []string, rows []Row) string {
+	lines := strings.Split(rendered, "\n")
+	if len(lines) < 2 {
+		return rendered
+	}
+	// Compute rune start offsets of each column from the rendered header line.
+	offsets := headerColRuneOffsets(lines[0], cols)
+	var statusCols []struct {
+		name      string
+		runeStart int
+	}
+	for i, c := range cols {
+		if statusColNames[c] && i < len(offsets) && offsets[i] >= 0 {
+			statusCols = append(statusCols, struct {
+				name      string
+				runeStart int
+			}{name: c, runeStart: offsets[i]})
+		}
+	}
+	if len(statusCols) == 0 {
+		return rendered
+	}
+	for i := 0; i < len(rows) && i+1 < len(lines); i++ {
+		line := lines[i+1]
+		// Walk right-to-left so inserting ANSI sequences does not shift
+		// earlier rune positions on the same line.
+		for j := len(statusCols) - 1; j >= 0; j-- {
+			sc := statusCols[j]
+			val := cell(rows[i][sc.name])
+			color, ok := statusColors[val]
+			if !ok {
+				continue
+			}
+			line = colorizeAtRune(line, sc.runeStart, val, color)
+		}
+		lines[i+1] = line
+	}
+	return strings.Join(lines, "\n")
+}
+
+// headerColRuneOffsets locates each column header's starting rune index in the
+// tabwriter-rendered header line.
+func headerColRuneOffsets(header string, cols []string) []int {
+	offsets := make([]int, len(cols))
+	bytePos := 0
+	for i, c := range cols {
+		idx := strings.Index(header[bytePos:], c)
+		if idx < 0 {
+			offsets[i] = -1
 			continue
 		}
-		// Replace the standalone word only, keeping the surrounding padding.
-		idx := strings.Index(line, f)
-		for idx >= 0 {
-			endsWord := idx+len(f) == len(line) || line[idx+len(f)] == ' '
-			startsWord := idx == 0 || line[idx-1] == ' '
-			if startsWord && endsWord {
-				return line[:idx] + color + f + "\x1b[0m" + line[idx+len(f):]
-			}
-			next := strings.Index(line[idx+1:], f)
-			if next < 0 {
-				break
-			}
-			idx += 1 + next
-		}
+		absByte := bytePos + idx
+		offsets[i] = utf8.RuneCountInString(header[:absByte])
+		bytePos = absByte + len(c)
 	}
-	return line
+	return offsets
 }
 
-// cell renders one value for the human-facing formats. JSON numbers arrive as float64,
-// and %v prints them with an exponent once they get long enough — an incident id came out
-// as "2.774001e+06". Ids are meant to be copied into the next command, so integral values
-// print as integers; anything fractional keeps its own formatting.
+// colorizeAtRune wraps val with color when line starts with val at runeStart.
+func colorizeAtRune(line string, runeStart int, val, color string) string {
+	runes := []rune(line)
+	valRunes := []rune(val)
+	if runeStart < 0 || runeStart+len(valRunes) > len(runes) {
+		return line
+	}
+	if string(runes[runeStart:runeStart+len(valRunes)]) != val {
+		return line
+	}
+	return string(runes[:runeStart]) + color + val + "\x1b[0m" + string(runes[runeStart+len(valRunes):])
+}
+
+// cell renders one value for the human-facing formats. Nil values print as "-"
+// instead of Go's "<nil>". JSON numbers arrive as float64, and %v prints them
+// with an exponent once they get long enough -- an incident id came out as
+// "2.774001e+06". Integral values print as integers; anything fractional keeps
+// its own formatting.
 func cell(v any) string {
+	if v == nil {
+		return "-"
+	}
 	if f, ok := v.(float64); ok && f == math.Trunc(f) && math.Abs(f) < 1e15 {
 		return strconv.FormatInt(int64(f), 10)
 	}
@@ -177,7 +227,7 @@ func Render(w io.Writer, format string, quiet bool, t Table, opts ...Option) err
 		}
 		out := laid.String()
 		if o.color {
-			out = colorizeStatuses(out)
+			out = colorizeStatuses(out, t.Cols, rows)
 		}
 		_, err := io.WriteString(w, out)
 		return err

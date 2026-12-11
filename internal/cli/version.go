@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/buildinfo"
+	"github.com/systeampl/syschecks-cli/internal/output"
 )
 
 type ctxKey int
@@ -29,8 +31,20 @@ func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the CLI version",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.Printf("syschecks %s\n", buildinfo.Version)
+			gf := globalsFrom(cmd)
+			if gf.Output == "json" || gf.Output == "yaml" {
+				return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
+					Cols: []string{"version"},
+					Rows: []output.Row{{"version": buildinfo.Version}},
+				})
+			}
+			if gf.Quiet {
+				fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Version)
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "syschecks %s\n", buildinfo.Version)
 			return nil
 		},
 	}

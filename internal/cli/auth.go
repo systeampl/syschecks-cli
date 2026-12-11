@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
 	"github.com/systeampl/syschecks-cli/internal/config"
+	"github.com/systeampl/syschecks-cli/internal/output"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -25,7 +27,7 @@ func newLoginCmd() *cobra.Command {
 		Short: "Store a PAT for the current context",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !withToken {
-				return clierr.Config("v0.1 supports only --with-token")
+				return clierr.Config("only --with-token is supported; pass a PAT via --with-token")
 			}
 			tok := strings.TrimSpace(firstNonEmpty(args))
 			if tok == "" {
@@ -53,7 +55,7 @@ func newLoginCmd() *cobra.Command {
 			if err := config.WriteToken(config.Dir(), ctxName, tok); err != nil {
 				return clierr.Config("writing token: %v", err)
 			}
-			cmd.Printf("Logged in as %s\n", emailOf(me))
+			fmt.Fprintf(cmd.OutOrStdout(), "Logged in as %s\n", emailOf(me))
 			return nil
 		},
 	}
@@ -65,6 +67,7 @@ func newLogoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
 		Short: "Remove the stored PAT for the current context",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctxName, err := currentContextName(cmd)
 			if err != nil {
@@ -74,7 +77,7 @@ func newLogoutCmd() *cobra.Command {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return clierr.Config("removing token: %v", err)
 			}
-			cmd.Println("Logged out")
+			fmt.Fprintln(cmd.OutOrStdout(), "Logged out")
 			return nil
 		},
 	}
@@ -84,6 +87,7 @@ func newWhoamiCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
 		Short: "Show the identity of the current PAT",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -93,10 +97,24 @@ func newWhoamiCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("fetching profile: %v", err)
 			}
+			if env.Format == "json" || env.Format == "yaml" {
+				m, err := toMap(me)
+				if err != nil {
+					return clierr.Config("encoding profile: %v", err)
+				}
+				return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{
+					Cols: []string{"email", "full_name"},
+					Rows: []output.Row{output.Row(m)},
+				})
+			}
+			if env.Quiet {
+				fmt.Fprintln(env.Out, emailOf(me))
+				return nil
+			}
 			if me.FullName != nil && *me.FullName != "" {
-				cmd.Printf("%s (%s)\n", emailOf(me), *me.FullName)
+				fmt.Fprintf(env.Out, "%s (%s)\n", emailOf(me), *me.FullName)
 			} else {
-				cmd.Println(emailOf(me))
+				fmt.Fprintln(env.Out, emailOf(me))
 			}
 			return nil
 		},

@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 
 	"github.com/spf13/cobra"
+	"github.com/systeampl/syschecks-cli/internal/clierr"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -61,11 +61,36 @@ var lifecycleWatchFields = []Field{
 	{Name: "vendor", JSONKey: "vendor", Kind: "string", Required: true, Help: "vendor (part of the upsert key)"},
 }
 
+var statusPageUpdateFields = []Field{
+	{Name: "custom-domain", JSONKey: "custom_domain", Kind: "string", Required: false, Help: "custom domain"},
+	{Name: "description", JSONKey: "description", Kind: "string", Required: false, Help: "description"},
+	{Name: "inbound-min-severity", JSONKey: "inbound_min_severity", Kind: "string", Required: false, Help: "inbound min severity"},
+	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
+	{Name: "is-public", JSONKey: "is_public", Kind: "bool", Required: false, Help: "is public"},
+	{Name: "logo-url", JSONKey: "logo_url", Kind: "string", Required: false, Help: "logo url"},
+	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+	{Name: "show-inbound-incidents", JSONKey: "show_inbound_incidents", Kind: "bool", Required: false, Help: "show inbound incidents"},
+	{Name: "slug", JSONKey: "slug", Kind: "string", Required: false, Help: "slug"},
+}
+
 func init() {
 	register(&Resource{
-		Name: "status-page", Cols: statusPageCols, Org: OrgNone, Fields: statusPageFields,
+		// Org stays OrgNone so get/update/delete do not require resolving a
+		// context org slug. listFn resolves env.Org optionally to pass
+		// ListStatusPagesParams.OrganizationId; createFn rejects an explicit
+		// --org flag because SDK StatusPageCreate has no organization_id field
+		// yet (avoiding a silent drop that would create in the default org).
+		Name: "status-page", Cols: statusPageCols, Org: OrgNone, Fields: statusPageFields, UpdateFields: statusPageUpdateFields,
 		listFn: func(env *cmdCtx, _ *int) ([]map[string]any, error) {
-			pages, err := env.SDK.StatusPages.ListStatusPages(context.Background(), &models.ListStatusPagesParams{})
+			var orgID *int
+			if env.Org != "" {
+				id, err := resolveOrgIDFromEnv(env)
+				if err != nil {
+					return nil, err
+				}
+				orgID = &id
+			}
+			pages, err := env.SDK.StatusPages.ListStatusPages(env.Ctx, &models.ListStatusPagesParams{OrganizationId: orgID})
 			if err != nil {
 				return nil, err
 			}
@@ -80,18 +105,21 @@ func init() {
 			return items, nil
 		},
 		getFn: func(env *cmdCtx, _ *int, id int) (map[string]any, error) {
-			p, err := env.SDK.StatusPages.GetStatusPage(context.Background(), id)
+			p, err := env.SDK.StatusPages.GetStatusPage(env.Ctx, id)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(p)
 		},
 		createFn: func(env *cmdCtx, _ *int, body map[string]any) (map[string]any, error) {
+			if env.OrgFlagSet {
+				return nil, clierr.Config("status-page create does not support --org yet (SDK StatusPageCreate lacks organization_id); omit --org")
+			}
 			b, err := mapToBody[models.StatusPageCreate](body)
 			if err != nil {
 				return nil, err
 			}
-			p, err := env.SDK.StatusPages.CreateStatusPage(context.Background(), b)
+			p, err := env.SDK.StatusPages.CreateStatusPage(env.Ctx, b)
 			if err != nil {
 				return nil, err
 			}
@@ -102,14 +130,14 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			p, err := env.SDK.StatusPages.UpdateStatusPage(context.Background(), id, b)
+			p, err := env.SDK.StatusPages.UpdateStatusPage(env.Ctx, id, b)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(p)
 		},
 		deleteFn: func(env *cmdCtx, _ *int, id int) error {
-			_, err := env.SDK.StatusPages.DeleteStatusPage(context.Background(), id)
+			_, err := env.SDK.StatusPages.DeleteStatusPage(env.Ctx, id)
 			return err
 		},
 	})
@@ -117,7 +145,7 @@ func init() {
 	register(&Resource{
 		Name: "lifecycle-watch", Cols: lifecycleWatchCols, Org: OrgArg, Fields: lifecycleWatchFields,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
-			watches, err := env.SDK.Lifecycle.ListLifecycleWatches(context.Background(), *orgID)
+			watches, err := env.SDK.Lifecycle.ListLifecycleWatches(env.Ctx, *orgID)
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +160,7 @@ func init() {
 			return items, nil
 		},
 		getFn: func(env *cmdCtx, orgID *int, id int) (map[string]any, error) {
-			w, err := env.SDK.Lifecycle.GetLifecycleWatch(context.Background(), *orgID, id)
+			w, err := env.SDK.Lifecycle.GetLifecycleWatch(env.Ctx, *orgID, id)
 			if err != nil {
 				return nil, err
 			}
@@ -140,23 +168,15 @@ func init() {
 		},
 		// createFn maps to UpsertLifecycleWatch: the API has no separate
 		// create/update for lifecycle watches, only an idempotent upsert keyed
-		// by (vendor, resource_type, resource_id) in the body — not by an id
+		// by (vendor, resource_type, resource_id) in the body -- not by an id
 		// path arg. There is deliberately no updateFn: an id-addressable
-		// `lifecycle-watch update <id>` would be misleading (the id is
-		// discarded; the SDK call has nowhere to put it) and, worse, unsafe —
-		// bodyFromFlagsAndFile only enforces Required on create, so an
-		// `update <id>` with no flags at all would silently upsert an
-		// empty-keyed watch rather than touching <id>. Re-running `create` with
-		// the same key fields is the supported way to change an existing
-		// watch's notification settings; newLifecycleWatchCmd documents this on
-		// the `create` subcommand. See newApplyCmd/applyDoc (apply.go), which
-		// already turns a nil updateFn into a clierr.Config error for any `-f`
-		// document that carries an "id" for this kind, rather than panicking.
+		// `lifecycle-watch update <id>` would be misleading and unsafe.
+		// Re-running `create` with the same key fields updates the watch in place.
 		createFn: func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error) {
 			return upsertLifecycleWatch(env, *orgID, body)
 		},
 		deleteFn: func(env *cmdCtx, orgID *int, id int) error {
-			_, err := env.SDK.Lifecycle.DeleteLifecycleWatch(context.Background(), *orgID, id)
+			_, err := env.SDK.Lifecycle.DeleteLifecycleWatch(env.Ctx, *orgID, id)
 			return err
 		},
 	})
@@ -193,7 +213,7 @@ func upsertLifecycleWatch(env *cmdCtx, orgID int, body map[string]any) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	raw, err := env.SDK.Lifecycle.UpsertLifecycleWatch(context.Background(), orgID, b)
+	raw, err := env.SDK.Lifecycle.UpsertLifecycleWatch(env.Ctx, orgID, b)
 	if err != nil {
 		return nil, err
 	}

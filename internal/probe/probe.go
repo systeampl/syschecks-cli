@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"time"
 )
 
@@ -131,14 +132,30 @@ type TLSResult struct {
 // DNS names.
 // ctx bounds the dial and handshake: a peer that accepts the connection and
 // never completes the handshake would otherwise hold the command open.
+// normalizeTLSAddr ensures hostPort has a port, defaulting to 443 when only a
+// bare hostname or bracketed IPv6 literal is supplied.
+func normalizeTLSAddr(hostPort string) (string, string, error) {
+	if host, _, err := net.SplitHostPort(hostPort); err == nil {
+		return host, hostPort, nil
+	}
+	if !strings.Contains(hostPort, ":") || (strings.HasPrefix(hostPort, "[") && strings.HasSuffix(hostPort, "]")) {
+		trimmed := strings.TrimSuffix(strings.TrimPrefix(hostPort, "["), "]")
+		withPort := net.JoinHostPort(trimmed, "443")
+		if host, _, err := net.SplitHostPort(withPort); err == nil {
+			return host, withPort, nil
+		}
+	}
+	return "", "", fmt.Errorf("parsing host:port %q: missing port in address", hostPort)
+}
+
 func TLS(ctx context.Context, hostPort string) (TLSResult, error) {
-	host, _, err := net.SplitHostPort(hostPort)
+	host, addr, err := normalizeTLSAddr(hostPort)
 	if err != nil {
-		return TLSResult{}, fmt.Errorf("parsing host:port %q: %w", hostPort, err)
+		return TLSResult{}, err
 	}
 
 	d := &tls.Dialer{Config: &tls.Config{ServerName: host, RootCAs: rootCAsOverride}}
-	nconn, err := d.DialContext(ctx, "tcp", hostPort)
+	nconn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return TLSResult{}, fmt.Errorf("dialing %s: %w", hostPort, err)
 	}

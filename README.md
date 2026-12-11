@@ -80,9 +80,9 @@ syschecks config current-context
 
 syschecks probe http <url> [--save --project <id> [--interval <dur>]] [--timeout <dur>]
 syschecks probe dns <host> [--timeout <dur>]
-syschecks probe tls <host:port> [--timeout <dur>]
+syschecks probe tls <host[:port]> [--timeout <dur>]
 
-syschecks verify --url <url> [--expect-status <code>] [--expect-json <gojq-expr>] [--timeout <dur>]
+syschecks verify [url] [--url <url>] [--expect-status <code>] [--expect-json <gojq-expr>] [--timeout <dur>]
 ```
 
 Global flags (available on every command): `-o, --output table|json|yaml`, `-q, --quiet`, `--no-color`, `--context`, `--org`, `--api-url`, `--token`, `--verbose`.
@@ -103,7 +103,7 @@ Only the subcommands the SysChecks API actually exposes for that resource are ge
 
 | resource | list | get | create | update | delete | org scope | notes |
 |---|---|---|---|---|---|---|---|
-| `org` | ✓ | ✓ (by slug) | ✓ | ✓ | ✓ | none | `org get <slug>`, not an id |
+| `org` | ✓ | ✓ (id or slug) | ✓ | ✓ | ✓ | none | `org get <id\|slug>` |
 | `project` | ✓ | ✓ | ✓ | ✓ | ✓ | required `--org` | |
 | `check` | ✓ | ✓ (by id or name) | ✓ | ✓ | ✓ | optional `--org` | plus `run`/`pause`/`resume`/`test-alert` (below) |
 | `notification` | ✓ | ✓ | ✓ | ✓ | ✓ | optional `--org` | plus `test` (below) |
@@ -113,7 +113,7 @@ Only the subcommands the SysChecks API actually exposes for that resource are ge
 | `escalation-policy` | ✓ | ✓ | ✓ | ✓ | ✓ | required `--org` | steps are `-f`-only |
 | `maintenance-window` | ✓ | ✓ | ✓ | ✓ | ✓ | optional `--org` | |
 | `playbook` | ✓ | ✓ | ✓ | ✓ | ✓ | required `--org` | steps are `-f`-only |
-| `status-page` | ✓ | ✓ | ✓ | ✓ | ✓ | none | |
+| `status-page` | ✓ | ✓ | ✓ | ✓ | ✓ | optional `--org` (`list` only) | `create` does not support `--org` yet |
 | `lifecycle-watch` | ✓ | ✓ | ✓ (upsert) | – | ✓ | required `--org` | **no update**: `create` is an idempotent upsert keyed by `--vendor`/`--resource-type`/`--resource-id` — run it again with the same key to change notification settings |
 | `contact-method` | ✓ | – | ✓ | ✓ | ✓ | none | **no get**: the API has no single-contact-method lookup |
 | `integration-key` | ✓ | – | ✓ | – | ✓ (revoke) | required `--org` | **no get/update**: create-then-revoke only |
@@ -212,8 +212,9 @@ Exit codes follow a fixed contract so `syschecks` composes cleanly in CI:
 | Code | Meaning |
 |------|---------|
 | `0`  | success |
-| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status, `check run --wait` settled DOWN) |
-| `2`  | everything else: config, auth, API, or usage errors |
+| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status) |
+| `2`  | everything else: config, auth, API, timeout, or usage errors |
+| `3`  | completed without run correlation (`check run --wait` observed a newer result, but `run-now` does not return a run token to prove it belongs to the triggered run) |
 
 ## `probe` and `verify` are client-side
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/spf13/cobra"
@@ -35,17 +36,17 @@ func newSetContextCmd() *cobra.Command {
 				return clierr.Config("loading config: %v", err)
 			}
 			ctx := f.Contexts[name]
-			if apiURL != "" {
+			if cmd.Flags().Changed("api-url") {
 				ctx.APIURL = apiURL
 			}
-			if org != "" {
+			if cmd.Flags().Changed("org") {
 				ctx.Organization = org
 			}
 			f.Contexts[name] = ctx
 			if err := config.Save(config.Dir(), f); err != nil {
 				return clierr.Config("saving config: %v", err)
 			}
-			cmd.Printf("Context %q set\n", name)
+			fmt.Fprintf(cmd.OutOrStdout(), "Context %q set\n", name)
 			return nil
 		},
 	}
@@ -72,7 +73,7 @@ func newUseContextCmd() *cobra.Command {
 			if err := config.Save(config.Dir(), f); err != nil {
 				return clierr.Config("saving config: %v", err)
 			}
-			cmd.Printf("Switched to context %q\n", name)
+			fmt.Fprintf(cmd.OutOrStdout(), "Switched to context %q\n", name)
 			return nil
 		},
 	}
@@ -82,6 +83,7 @@ func newGetContextsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get-contexts",
 		Short: "List configured contexts",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			gf := globalsFrom(cmd)
 			f, err := config.Load(config.Dir())
@@ -116,6 +118,7 @@ func newCurrentContextCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "current-context",
 		Short: "Print the active context name",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f, err := config.Load(config.Dir())
 			if err != nil {
@@ -124,7 +127,14 @@ func newCurrentContextCmd() *cobra.Command {
 			if f.CurrentContext == "" {
 				return clierr.Config("current-context is not set")
 			}
-			cmd.Println(f.CurrentContext)
+			gf := globalsFrom(cmd)
+			if gf.Output == "json" || gf.Output == "yaml" {
+				return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
+					Cols: []string{"context"},
+					Rows: []output.Row{{"context": f.CurrentContext}},
+				})
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), f.CurrentContext)
 			return nil
 		},
 	}

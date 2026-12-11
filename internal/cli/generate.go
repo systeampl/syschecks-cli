@@ -93,6 +93,7 @@ func newGenerateHCLCmd(tool, label string) *cobra.Command {
 	c := &cobra.Command{
 		Use:   tool,
 		Short: fmt.Sprintf("Generate %s HCL + import blocks for live resources (read-only)", label),
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if outDir == "" {
 				return clierr.Config("%s: --out <dir> is required", errPrefix)
@@ -214,7 +215,7 @@ func writeGenerateOutput(cmd *cobra.Command, errPrefix, label, outDir string, ki
 		}
 	}
 	if len(varDecls) == 0 {
-		cmd.Printf("generated %s configuration in %s\n", label, outDir)
+		fmt.Fprintf(cmd.OutOrStdout(), "generated %s configuration in %s\n", label, outDir)
 		return nil
 	}
 
@@ -231,7 +232,7 @@ func writeGenerateOutput(cmd *cobra.Command, errPrefix, label, outDir string, ki
 	for _, d := range decls {
 		fmt.Fprintf(cmd.ErrOrStderr(), "  - %s\n", generateVariableName(d))
 	}
-	cmd.Printf("generated %s configuration in %s\n", label, outDir)
+	fmt.Fprintf(cmd.OutOrStdout(), "generated %s configuration in %s\n", label, outDir)
 	return nil
 }
 

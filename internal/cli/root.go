@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"github.com/systeampl/syschecks-cli/internal/buildinfo"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
 )
 
@@ -25,8 +26,17 @@ func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "syschecks",
 		Short:         "Operational CLI for SysChecks monitoring",
+		Version:       buildinfo.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+			switch gf.Output {
+			case "", "table", "json", "yaml":
+				return nil
+			default:
+				return clierr.Config("unknown output format %q", gf.Output)
+			}
+		},
 	}
 	pf := root.PersistentFlags()
 	pf.StringVarP(&gf.Output, "output", "o", "table", "output format: table|json|yaml")

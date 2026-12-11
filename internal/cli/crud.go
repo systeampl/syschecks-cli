@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -82,8 +83,10 @@ func renderOne(env *cmdCtx, cols []string, item map[string]any) error {
 
 func newListCmd(r *Resource) *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List " + r.Name + " resources",
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List " + r.Name + " resources",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -178,6 +181,7 @@ func newCreateCmd(r *Resource) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "create",
 		Short: "Create a " + r.Name,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -203,11 +207,38 @@ func newCreateCmd(r *Resource) *cobra.Command {
 	return c
 }
 
+// updateFields returns r.UpdateFields when set, else r.Fields.
+func updateFields(r *Resource) []Field {
+	if len(r.UpdateFields) > 0 {
+		return r.UpdateFields
+	}
+	return r.Fields
+}
+
+func resolveArgID(r *Resource, cmd *cobra.Command, env *cmdCtx, arg string) (int, error) {
+	if r.resolveIDFn != nil {
+		return r.resolveIDFn(cmd, env, arg)
+	}
+	id, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, clierr.Config("invalid %s id %q: %v", r.Name, arg, err)
+	}
+	return id, nil
+}
+
+func idArgPlaceholder(r *Resource) string {
+	if r.resolveIDFn != nil {
+		return "<id|name>"
+	}
+	return "<id>"
+}
+
 func newUpdateCmd(r *Resource) *cobra.Command {
-	fv := newFieldValues(r.Fields)
+	fields := updateFields(r)
+	fv := newFieldValues(fields)
 	var file string
 	c := &cobra.Command{
-		Use:   "update <id>",
+		Use:   "update " + idArgPlaceholder(r),
 		Short: "Update a " + r.Name,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -219,11 +250,11 @@ func newUpdateCmd(r *Resource) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := strconv.Atoi(args[0])
+			id, err := resolveArgID(r, cmd, env, args[0])
 			if err != nil {
-				return clierr.Config("invalid %s id %q: %v", r.Name, args[0], err)
+				return err
 			}
-			body, err := bodyFromFlagsAndFile(cmd, r.Fields, fv, file, false)
+			body, err := bodyFromFlagsAndFile(cmd, fields, fv, file, false)
 			if err != nil {
 				return err
 			}
@@ -234,7 +265,7 @@ func newUpdateCmd(r *Resource) *cobra.Command {
 			return renderOne(env, r.Cols, item)
 		},
 	}
-	registerFieldFlags(c, r.Fields, fv)
+	registerFieldFlags(c, fields, fv)
 	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON document to load as the request body (flags override matching fields)")
 	return c
 }
@@ -242,9 +273,10 @@ func newUpdateCmd(r *Resource) *cobra.Command {
 func newDeleteCmd(r *Resource) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
-		Use:   "delete <id>",
-		Short: "Delete a " + r.Name,
-		Args:  cobra.ExactArgs(1),
+		Use:     "delete " + idArgPlaceholder(r),
+		Aliases: []string{"rm"},
+		Short:   "Delete a " + r.Name,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -254,9 +286,9 @@ func newDeleteCmd(r *Resource) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := strconv.Atoi(args[0])
+			id, err := resolveArgID(r, cmd, env, args[0])
 			if err != nil {
-				return clierr.Config("invalid %s id %q: %v", r.Name, args[0], err)
+				return err
 			}
 			if !yes {
 				if err := confirmDelete(cmd, r.Name, id); err != nil {
@@ -266,11 +298,11 @@ func newDeleteCmd(r *Resource) *cobra.Command {
 			if err := r.deleteFn(env, orgID, id); err != nil {
 				return clierr.Config("deleting %s %d: %v", r.Name, id, err)
 			}
-			cmd.Printf("%s %d deleted\n", r.Name, id)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s %d deleted\n", r.Name, id)
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&yes, "yes", false, "skip the confirmation prompt")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	return c
 }
 
@@ -282,7 +314,7 @@ func confirmDelete(cmd *cobra.Command, name string, id int) error {
 	if !ok || !isTerminalFile(in) {
 		return clierr.Config("refusing to delete %s %d without --yes (no interactive terminal to confirm on)", name, id)
 	}
-	cmd.Printf("delete %s %d? [y/N]: ", name, id)
+	fmt.Fprintf(cmd.ErrOrStderr(), "delete %s %d? [y/N]: ", name, id)
 	line, _ := bufio.NewReader(in).ReadString('\n')
 	if a := strings.ToLower(strings.TrimSpace(line)); a == "y" || a == "yes" {
 		return nil

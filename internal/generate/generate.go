@@ -32,6 +32,13 @@ func RenderImport(tfType, label string, id int) string {
 	return renderImport(tfType, label, id)
 }
 
+// RenderImportForKind renders a Terraform 1.5+ import block with the exact
+// import ID format expected by terraform-provider-systeam for kind (e.g.
+// "<orgID>:<id>" for team, "<id>" for check/notification-channel).
+func RenderImportForKind(kind, label string, id, orgID int) (string, error) {
+	return renderImportForKind(kind, label, id, orgID)
+}
+
 // HCLLabel is the exported entry point onto the package-private hclLabel.
 func HCLLabel(s string) string {
 	return hclLabel(s)

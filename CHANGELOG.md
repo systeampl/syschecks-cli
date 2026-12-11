@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.5.1] - 2026-12-11
+
+### Fixed
+- **`generate terraform` / `generate opentofu` team import IDs:** `imports.tf` now emits composite `id = "<org_id>:<team_id>"` for `systeam_team` resources, matching `terraform-provider-systeam`'s `ImportState` format instead of a bare team ID.
+- **`apply -f` multi-document output:** prints `<kind>/<id> created|updated (<name>)` per applied document instead of bare IDs, honors `-o json`/`-o yaml` for structured output, and preserves bare IDs under `-q`/`--quiet` for shell scripts.
+- Documented `notification` channel `config` examples (comma-separated `email` `recipients` and `slack` `webhook_url`) in `README.md`.
+
 ## [v0.5.0] - 2026-12-11
 
 ### Enhancements

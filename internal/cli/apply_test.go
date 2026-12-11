@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,6 +94,10 @@ func TestApplyDispatchesMultiDocToCreateAndUpdate(t *testing.T) {
 	}
 	if _, ok := updatedBody["kind"]; ok {
 		t.Fatalf("updateFn body must not contain kind: %#v", updatedBody)
+	}
+	wantOut := "widget/1 created (widget-one)\ngadget/5 updated (gadget-five)\n"
+	if buf.String() != wantOut {
+		t.Fatalf("apply default stdout = %q, want %q", buf.String(), wantOut)
 	}
 }
 
@@ -300,5 +305,61 @@ func TestBodyFromFlagsAndFileSatisfiesRequiredFromFile(t *testing.T) {
 	}
 	if created["name"] != "file-only-name" {
 		t.Fatalf("created[name] = %v, want file-only-name", created["name"])
+	}
+}
+
+func TestApplyOutputModesQuietAndJSON(t *testing.T) {
+	setCrudTestEnv(t)
+	r := &Resource{
+		Name: "anon", Cols: []string{"id"}, Org: OrgNone,
+		createFn: func(env *cmdCtx, o *int, b map[string]any) (map[string]any, error) {
+			res := map[string]any{"id": 1}
+			if n, ok := b["name"]; ok {
+				res["name"] = n
+			}
+			return res, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	doc := "kind: anon\nname: alpha\n---\nkind: anon\n"
+	path := writeTempFile(t, "multi.yaml", doc)
+
+	// Default table output prints kind/id action (name) and omits () when unnamed.
+	defaultOut, err := runCLI(t, "", "apply", "-f", path)
+	if err != nil {
+		t.Fatalf("apply default: %v", err)
+	}
+	wantDefault := "anon/1 created (alpha)\nanon/1 created\n"
+	if defaultOut != wantDefault {
+		t.Fatalf("default output = %q, want %q", defaultOut, wantDefault)
+	}
+
+	// Quiet mode keeps bare IDs one per line for shell pipelines.
+	quietOut, err := runCLI(t, "", "apply", "-q", "-f", path)
+	if err != nil {
+		t.Fatalf("apply -q: %v", err)
+	}
+	if quietOut != "1\n1\n" {
+		t.Fatalf("quiet output = %q, want %q", quietOut, "1\n1\n")
+	}
+
+	// JSON output returns structured rows with kind, id, action, and optional name.
+	jsonOut, err := runCLI(t, "", "apply", "-o", "json", "-f", path)
+	if err != nil {
+		t.Fatalf("apply -o json: %v", err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &rows); err != nil {
+		t.Fatalf("unmarshal apply -o json: %v\noutput: %s", err, jsonOut)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("apply -o json len = %d, want 2: %s", len(rows), jsonOut)
+	}
+	if rows[0]["kind"] != "anon" || rows[0]["action"] != "created" || rows[0]["name"] != "alpha" {
+		t.Fatalf("row[0] = %#v", rows[0])
+	}
+	if _, hasName := rows[1]["name"]; hasName {
+		t.Fatalf("unnamed row[1] should omit name, got %#v", rows[1])
 	}
 }

@@ -18,13 +18,14 @@ import (
 // output writer/format, and the resolved org — all derived from config
 // resolution via cmdEnv.
 type cmdCtx struct {
-	Ctx     context.Context
-	SDK     *syschecks.Client
-	Out     io.Writer
-	Format  string
-	Quiet   bool
-	NoColor bool
-	Org     string
+	Ctx        context.Context
+	SDK        *syschecks.Client
+	Out        io.Writer
+	Format     string
+	Quiet      bool
+	NoColor    bool
+	Org        string
+	OrgFlagSet bool
 }
 
 // renderTable is output.Render with the colour decision applied: --no-color
@@ -77,5 +78,14 @@ func buildCmdCtx(cmd *cobra.Command, tokenOverride string) (*cmdCtx, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return &cmdCtx{Ctx: ctx, SDK: sdk, Out: cmd.OutOrStdout(), Format: gf.Output, Quiet: gf.Quiet, NoColor: gf.NoColor, Org: r.Org}, nil
+	return &cmdCtx{
+		Ctx:        ctx,
+		SDK:        sdk,
+		Out:        cmd.OutOrStdout(),
+		Format:     gf.Output,
+		Quiet:      gf.Quiet,
+		NoColor:    gf.NoColor,
+		Org:        r.Org,
+		OrgFlagSet: cmd.Flags().Changed("org"),
+	}, nil
 }

@@ -4,6 +4,9 @@ import (
 	"github.com/systeampl/syschecks-go/models"
 )
 
+// teamCols is the column set for `team list`/`get`/`create`/`update`: every
+// team response shape carries id/name/slug/member_count/is_active, so one Cols
+// (no ListCols) covers all four verbs.
 var teamCols = []string{"id", "name", "slug", "member_count", "is_active"}
 
 var teamFields = []Field{
@@ -17,8 +20,12 @@ var teamUpdateFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
 }
 
+// serviceCols is the column set for `service get`/`create`/`update`;
+// health_status and checks_count live only on ServiceListItemResponse
+// (serviceListCols below), so single-item verbs do not render blank cells.
 var serviceCols = []string{"id", "name", "slug", "tier", "is_active"}
 
+// serviceListCols is the column set for `service list` specifically.
 var serviceListCols = []string{"id", "name", "slug", "health_status", "checks_count", "is_active"}
 
 var serviceFields = []Field{

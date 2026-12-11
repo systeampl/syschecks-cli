@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/spf13/cobra"
+	"github.com/systeampl/syschecks-cli/internal/clierr"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -74,8 +75,21 @@ var statusPageUpdateFields = []Field{
 
 func init() {
 	register(&Resource{
-		Name: "status-page", Cols: statusPageCols, Org: OrgParam, Fields: statusPageFields, UpdateFields: statusPageUpdateFields,
-		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
+		// Org stays OrgNone so get/update/delete do not require resolving a
+		// context org slug. listFn resolves env.Org optionally to pass
+		// ListStatusPagesParams.OrganizationId; createFn rejects an explicit
+		// --org flag because SDK StatusPageCreate has no organization_id field
+		// yet (avoiding a silent drop that would create in the default org).
+		Name: "status-page", Cols: statusPageCols, Org: OrgNone, Fields: statusPageFields, UpdateFields: statusPageUpdateFields,
+		listFn: func(env *cmdCtx, _ *int) ([]map[string]any, error) {
+			var orgID *int
+			if env.Org != "" {
+				id, err := resolveOrgIDFromEnv(env)
+				if err != nil {
+					return nil, err
+				}
+				orgID = &id
+			}
 			pages, err := env.SDK.StatusPages.ListStatusPages(env.Ctx, &models.ListStatusPagesParams{OrganizationId: orgID})
 			if err != nil {
 				return nil, err
@@ -97,11 +111,9 @@ func init() {
 			}
 			return toMap(p)
 		},
-		createFn: func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error) {
-			if orgID != nil {
-				if _, ok := body["organization_id"]; !ok {
-					body["organization_id"] = *orgID
-				}
+		createFn: func(env *cmdCtx, _ *int, body map[string]any) (map[string]any, error) {
+			if env.OrgFlagSet {
+				return nil, clierr.Config("status-page create does not support --org yet (SDK StatusPageCreate lacks organization_id); omit --org")
 			}
 			b, err := mapToBody[models.StatusPageCreate](body)
 			if err != nil {
@@ -154,6 +166,12 @@ func init() {
 			}
 			return toMap(w)
 		},
+		// createFn maps to UpsertLifecycleWatch: the API has no separate
+		// create/update for lifecycle watches, only an idempotent upsert keyed
+		// by (vendor, resource_type, resource_id) in the body -- not by an id
+		// path arg. There is deliberately no updateFn: an id-addressable
+		// `lifecycle-watch update <id>` would be misleading and unsafe.
+		// Re-running `create` with the same key fields updates the watch in place.
 		createFn: func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error) {
 			return upsertLifecycleWatch(env, *orgID, body)
 		},

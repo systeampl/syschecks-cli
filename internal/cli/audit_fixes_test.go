@@ -146,6 +146,10 @@ func TestIncidentListIncludesCheckIDAndCaseInsensitiveStatus(t *testing.T) {
 func TestStatusPageListAndMaintenanceCreateOrgScope(t *testing.T) {
 	api := newFakeAPI(t)
 	api.On("GET", "/api/status-pages/", 200, []map[string]any{})
+	api.On("GET", "/api/status-pages/20", 200, map[string]any{
+		"id": 20, "name": "Status", "slug": "status", "is_active": true, "is_public": true,
+		"created_at": "2026-01-01T00:00:00Z",
+	})
 	var mwBody map[string]any
 	api.OnRequest("POST", "/api/maintenance/", func(r *http.Request) (int, any) {
 		_ = json.NewDecoder(r.Body).Decode(&mwBody)
@@ -160,9 +164,39 @@ func TestStatusPageListAndMaintenanceCreateOrgScope(t *testing.T) {
 		t.Fatalf("status-page list sent organization_id=%q, want 42", got)
 	}
 
+	// status-page get must not fail when context carries a stale org slug
+	runCLIOut(t, "config", "set-context", "stale", "--api-url", api.URL, "--org", "stale-org-slug")
+	runCLIOut(t, "config", "use-context", "stale")
+	out := runCLIOut(t, "status-page", "get", "20")
+	if !strings.Contains(out, "status") {
+		t.Fatalf("status-page get with stale context org = %q", out)
+	}
+
+	// status-page create with explicit --org must error instead of silently dropping it
+	if err := runCLIErr(t, "status-page", "create", "--org", "42", "--name", "S", "--slug", "s"); exitCode(err) != 2 {
+		t.Fatalf("status-page create --org should exit 2, got %v", err)
+	}
+
 	runCLIOut(t, "maintenance-window", "create", "--org", "42", "--name", "upgrade", "--start-time", "2026-01-01T00:00:00Z", "--end-time", "2026-01-01T01:00:00Z")
 	if mwBody == nil || mwBody["organization_id"] != float64(42) {
 		t.Fatalf("maintenance-window create body = %#v, want organization_id=42", mwBody)
+	}
+}
+
+func TestPlaybookUpdateRetainsTriggerTypeFlag(t *testing.T) {
+	api := newFakeAPI(t)
+	var gotBody map[string]any
+	api.OnRequest("PUT", "/api/organizations/1/playbooks/3", func(r *http.Request) (int, any) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		return 200, map[string]any{
+			"id": 3, "name": "pb", "trigger_type": "check_down", "is_active": true,
+			"organization_id": 1, "created_at": "2026-01-01T00:00:00Z",
+		}
+	})
+
+	runCLIOut(t, "--org", "1", "playbook", "update", "3", "--trigger-type", "check_down")
+	if gotBody == nil || gotBody["trigger_type"] != "check_down" {
+		t.Fatalf("playbook update body = %#v, want trigger_type=check_down", gotBody)
 	}
 }
 

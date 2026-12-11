@@ -93,13 +93,19 @@ func newProjectCmd() *cobra.Command {
 // else is treated as a slug and resolved via GetOrganizationBySlug. An empty
 // --org is a config error (exit code 2), not a panic or silent zero-value.
 func resolveOrgID(cmd *cobra.Command, env *cmdCtx) (int, error) {
+	return resolveOrgIDFromEnv(env)
+}
+
+// resolveOrgIDFromEnv resolves env.Org using env.Ctx so registry closures that
+// do not take *cobra.Command can still resolve an optional org scope.
+func resolveOrgIDFromEnv(env *cmdCtx) (int, error) {
 	if env.Org == "" {
 		return 0, clierr.Config("no organization specified: pass --org <id|slug>")
 	}
 	if id, err := strconv.Atoi(env.Org); err == nil {
 		return id, nil
 	}
-	o, err := env.SDK.Organizations.GetOrganizationBySlug(cmd.Context(), env.Org)
+	o, err := env.SDK.Organizations.GetOrganizationBySlug(env.Ctx, env.Org)
 	if err != nil {
 		return 0, clierr.Config("resolving org %q: %v", env.Org, err)
 	}

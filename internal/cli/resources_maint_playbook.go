@@ -61,6 +61,7 @@ var playbookUpdateFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
 	{Name: "service-id", JSONKey: "service_id", Kind: "int", Required: false, Help: "service id"},
 	{Name: "suppress-default-notifications", JSONKey: "suppress_default_notifications", Kind: "bool", Required: false, Help: "suppress default notifications"},
+	{Name: "trigger-type", JSONKey: "trigger_type", Kind: "string", Required: false, Help: "trigger type"},
 }
 
 func init() {

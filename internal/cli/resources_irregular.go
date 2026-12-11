@@ -54,6 +54,8 @@ func init() {
 			}
 			return items, nil
 		},
+		// getFn is deliberately nil: there is no GetContactMethod endpoint in
+		// the SDK, so newResourceCmd omits `contact-method get`.
 		createFn: func(env *cmdCtx, _ *int, body map[string]any) (map[string]any, error) {
 			b, err := mapToBody[models.ContactMethodCreate](body)
 			if err != nil {
@@ -91,6 +93,8 @@ func init() {
 			}
 			return extractItems(raw, "integration_keys")
 		},
+		// getFn and updateFn are deliberately nil: the SDK exposes no
+		// GetIntegrationKey/UpdateIntegrationKey endpoint.
 		createFn: func(env *cmdCtx, orgID *int, body map[string]any) (map[string]any, error) {
 			b, err := mapToBody[models.IntegrationKeyCreate](body)
 			if err != nil {
@@ -106,6 +110,8 @@ func init() {
 			}
 			return m, nil
 		},
+		// deleteFn maps to RevokeIntegrationKey: there is no separate delete
+		// endpoint for integration keys, only revoke.
 		deleteFn: func(env *cmdCtx, orgID *int, id int) error {
 			_, err := env.SDK.IntegrationKeys.RevokeIntegrationKey(env.Ctx, *orgID, id)
 			return err

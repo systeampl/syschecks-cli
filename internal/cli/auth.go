@@ -102,7 +102,7 @@ func newWhoamiCmd() *cobra.Command {
 				if err != nil {
 					return clierr.Config("encoding profile: %v", err)
 				}
-				return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{
+				return renderObject(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{
 					Cols: []string{"email", "full_name"},
 					Rows: []output.Row{output.Row(m)},
 				})

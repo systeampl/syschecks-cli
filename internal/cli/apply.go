@@ -99,7 +99,7 @@ func newApplyCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply ('-' reads stdin)")
+	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply ('-' reads stdin, e.g. get -o yaml | apply -f -)")
 	_ = c.MarkFlagRequired("file")
 	return c
 }
@@ -137,12 +137,20 @@ func splitYAMLDocs(b []byte) [][]byte {
 }
 
 // applyDoc parses one document, resolves its resource by "kind", and
-// dispatches to createFn/updateFn depending on whether "id" is present. It
-// returns whatever the dispatched call returns, for the caller to report.
+// dispatches to createFn/updateFn depending on whether "id" is present. For
+// backwards compatibility with pre-v0.4.0 `get -o yaml` output, a 1-element
+// array document is unwrapped automatically.
 func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, error) {
 	var m map[string]any
 	if err := yaml.Unmarshal(doc, &m); err != nil {
-		return nil, fmt.Errorf("parsing document: %w", err)
+		var arr []map[string]any
+		if arrErr := yaml.Unmarshal(doc, &arr); arrErr != nil {
+			return nil, fmt.Errorf("parsing document: %w", err)
+		}
+		if len(arr) != 1 {
+			return nil, clierr.Config("array document has %d items; pass a single object or separate documents with ---", len(arr))
+		}
+		m = arr[0]
 	}
 	kind, _ := m["kind"].(string)
 	if kind == "" {

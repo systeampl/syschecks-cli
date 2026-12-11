@@ -26,11 +26,24 @@ type Table struct {
 // sites that need no options stay as they are.
 type Option func(*renderOpts)
 
-type renderOpts struct{ color bool }
+type renderOpts struct {
+	color        bool
+	singleObject bool
+	detailView   bool
+}
 
 // WithColor turns on ANSI colouring of the status column in table output.
 // Callers decide with ShouldColor; Render never guesses.
 func WithColor(on bool) Option { return func(o *renderOpts) { o.color = on } }
+
+// WithSingleObject encodes a 1-row result as a single JSON/YAML object rather
+// than a 1-element array. Used by single-item commands (get/create/update).
+func WithSingleObject(on bool) Option { return func(o *renderOpts) { o.singleObject = on } }
+
+// WithDetailView renders a 1-row table vertically as FIELD / VALUE pairs so
+// wide single-item responses (such as incident get) stay readable on a
+// terminal.
+func WithDetailView(on bool) Option { return func(o *renderOpts) { o.detailView = on } }
 
 // ShouldColor reports whether output written to w should be coloured: only a
 // terminal, and never when the user passed --no-color.
@@ -200,10 +213,29 @@ func Render(w io.Writer, format string, quiet bool, t Table, opts ...Option) err
 	case "json":
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
+		if o.singleObject && len(rows) == 1 {
+			return enc.Encode(rows[0])
+		}
 		return enc.Encode(rows)
 	case "yaml":
+		if o.singleObject && len(rows) == 1 {
+			return yaml.NewEncoder(w).Encode(rows[0])
+		}
 		return yaml.NewEncoder(w).Encode(rows)
 	case "table", "":
+		if o.detailView && len(rows) == 1 {
+			var laid bytes.Buffer
+			tw := tabwriter.NewWriter(&laid, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(tw, "FIELD\tVALUE")
+			for _, c := range t.Cols {
+				fmt.Fprintf(tw, "%s\t%s\n", c, cell(rows[0][c]))
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			_, err := io.WriteString(w, laid.String())
+			return err
+		}
 		var laid bytes.Buffer
 		tw := tabwriter.NewWriter(&laid, 0, 2, 2, ' ', 0)
 		for i, c := range t.Cols {

@@ -129,7 +129,7 @@ func newCurrentContextCmd() *cobra.Command {
 			}
 			gf := globalsFrom(cmd)
 			if gf.Output == "json" || gf.Output == "yaml" {
-				return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
+				return renderObject(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
 					Cols: []string{"context"},
 					Rows: []output.Row{{"context": f.CurrentContext}},
 				})

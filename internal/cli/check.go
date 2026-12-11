@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
-	"github.com/systeampl/syschecks-cli/internal/output"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -237,11 +236,11 @@ func newCheckGetCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("getting check %d: %v", id, err)
 			}
-			row := output.Row{
-				"id": c.Id, "name": c.Name, "type": deref(c.Type),
-				"status": string(c.Status), "url": deref(c.Url),
+			item, err := toMap(c)
+			if err != nil {
+				return clierr.Config("encoding check %d: %v", id, err)
 			}
-			return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: checkGetCols, Rows: []output.Row{row}})
+			return renderOne(env, checkGetCols, withKind("check", item))
 		},
 	}
 }

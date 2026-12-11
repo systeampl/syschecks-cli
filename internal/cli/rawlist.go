@@ -62,5 +62,9 @@ func renderRawObject(env *cmdCtx, raw json.RawMessage) error {
 		}
 		return nil
 	}
-	return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: cols, Rows: []output.Row{output.Row(m)}})
+	return output.Render(env.Out, env.Format, env.Quiet, output.Table{Cols: cols, Rows: []output.Row{output.Row(m)}},
+		output.WithColor(output.ShouldColor(env.Out, env.NoColor)),
+		output.WithSingleObject(true),
+		output.WithDetailView(true),
+	)
 }

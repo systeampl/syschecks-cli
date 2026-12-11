@@ -135,6 +135,35 @@ func TestApplyRequiresFileFlag(t *testing.T) {
 	}
 }
 
+func TestApplyUnwrapsSingleElementArrayForBackwardsCompat(t *testing.T) {
+	setCrudTestEnv(t)
+	var updatedID int
+	var updatedBody map[string]any
+	r := &Resource{
+		Name: "compat", Cols: []string{"id", "name"}, Org: OrgNone,
+		Fields: []Field{{Name: "name", JSONKey: "name", Kind: "string"}},
+		updateFn: func(env *cmdCtx, o *int, id int, b map[string]any) (map[string]any, error) {
+			updatedID = id
+			updatedBody = b
+			return map[string]any{"id": id, "name": b["name"]}, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	path := writeTempFile(t, "legacy.yaml", "- kind: compat\n  id: 9\n  name: legacy-item\n")
+	cmd := newApplyCmd()
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetErr(&buf)
+	cmd.SetArgs([]string{"-f", path})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("apply legacy 1-element array: %v", err)
+	}
+	if updatedID != 9 || updatedBody["name"] != "legacy-item" {
+		t.Fatalf("updatedID=%d body=%#v, want id=9 name=legacy-item", updatedID, updatedBody)
+	}
+}
+
 // TestBodyFromFlagsAndFileFlagOverridesFile drives the real `create` leaf
 // (through the factory, exactly like TestFactoryBuildsCrudAndRoutesFlags in
 // crud_test.go) with both -f and an overriding flag set, and checks the flag

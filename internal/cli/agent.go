@@ -129,7 +129,7 @@ func newAgentTokenCmd() *cobra.Command {
 				"install_curl":   res.InstallCurl,
 				"install_docker": res.InstallDocker,
 			}
-			return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: agentTokenCols, Rows: []output.Row{row}})
+			return renderObject(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: agentTokenCols, Rows: []output.Row{row}})
 		},
 	}
 }

@@ -76,9 +76,21 @@ func renderMany(env *cmdCtx, cols []string, items []map[string]any) error {
 	return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: cols, Rows: rows})
 }
 
-// renderOne renders a single resource map as a one-row table.
+// renderOne renders a single resource map: a one-row table for human output,
+// or a single object for json/yaml.
 func renderOne(env *cmdCtx, cols []string, item map[string]any) error {
-	return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: cols, Rows: []output.Row{output.Row(item)}})
+	return renderObject(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: cols, Rows: []output.Row{output.Row(item)}})
+}
+
+// withKind returns a shallow copy of item carrying "kind": kind so that
+// `get -o yaml | apply -f -` round-trips without manual edits.
+func withKind(kind string, item map[string]any) map[string]any {
+	out := make(map[string]any, len(item)+1)
+	out["kind"] = kind
+	for k, v := range item {
+		out[k] = v
+	}
+	return out
 }
 
 func newListCmd(r *Resource) *cobra.Command {
@@ -127,7 +139,7 @@ func newGetCmd(r *Resource) *cobra.Command {
 			if err != nil {
 				return clierr.Config("getting %s %d: %v", r.Name, id, err)
 			}
-			return renderOne(env, r.Cols, item)
+			return renderOne(env, r.Cols, withKind(r.Name, item))
 		},
 	}
 }

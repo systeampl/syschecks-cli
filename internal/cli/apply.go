@@ -99,7 +99,7 @@ func newApplyCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply ('-' reads stdin)")
+	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply ('-' reads stdin, e.g. get -o yaml | apply -f -)")
 	_ = c.MarkFlagRequired("file")
 	return c
 }
@@ -137,12 +137,20 @@ func splitYAMLDocs(b []byte) [][]byte {
 }
 
 // applyDoc parses one document, resolves its resource by "kind", and
-// dispatches to createFn/updateFn depending on whether "id" is present. It
-// returns whatever the dispatched call returns, for the caller to report.
+// dispatches to createFn/updateFn depending on whether "id" is present. For
+// backwards compatibility with pre-v0.4.0 `get -o yaml` output, a 1-element
+// array document is unwrapped automatically.
 func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, error) {
 	var m map[string]any
 	if err := yaml.Unmarshal(doc, &m); err != nil {
-		return nil, fmt.Errorf("parsing document: %w", err)
+		var arr []map[string]any
+		if arrErr := yaml.Unmarshal(doc, &arr); arrErr != nil {
+			return nil, fmt.Errorf("parsing document: %w", err)
+		}
+		if len(arr) != 1 {
+			return nil, clierr.Config("array document has %d items; pass a single object or separate documents with ---", len(arr))
+		}
+		m = arr[0]
 	}
 	kind, _ := m["kind"].(string)
 	if kind == "" {
@@ -171,12 +179,118 @@ func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, erro
 		if r.updateFn == nil {
 			return nil, clierr.Config("%s does not support update", kind)
 		}
+		sanitizeUpdateSecrets(kind, body)
 		return r.updateFn(env, orgID, id, body)
 	}
 	if r.createFn == nil {
 		return nil, clierr.Config("%s does not support create", kind)
 	}
 	return r.createFn(env, orgID, body)
+}
+
+const backendSecretMask = "******"
+
+// notificationSecretConfigKeys mirrors backend SECRET_CONFIG_KEYS
+// (healthchecks-backend/app/api/notification_channels.py) 1:1. Backend
+// _unmask_config requires the client to echo back "******" to preserve a
+// stored secret, and rejects "******" with 400 if no secret is stored.
+var notificationSecretConfigKeys = map[string]bool{
+	"access_token":   true,
+	"account_sid":    true,
+	"api_key":        true,
+	"api_token":      true,
+	"auth_id":        true,
+	"auth_token":     true,
+	"bot_token":      true,
+	"client_secret":  true,
+	"connection_id":  true,
+	"routing_key":    true,
+	"signing_secret": true,
+	"smtp_password":  true,
+	"url":            true,
+	"webhook_secret": true,
+	"webhook_url":    true,
+}
+
+// isRedactedPlaceholder reports whether v is a mask sentinel or manual
+// redaction placeholder that must never overwrite a real secret on update.
+func isRedactedPlaceholder(v any) bool {
+	s, ok := v.(string)
+	if !ok {
+		return false
+	}
+	switch s {
+	case "***", backendSecretMask, "<redacted>", "[REDACTED]":
+		return true
+	default:
+		return false
+	}
+}
+
+// containsNilOrPlaceholder reports whether v is nil, a redaction placeholder,
+// or a container holding any nil or redaction placeholder entry.
+func containsNilOrPlaceholder(v any) bool {
+	if v == nil || isRedactedPlaceholder(v) {
+		return true
+	}
+	switch sub := v.(type) {
+	case map[string]any:
+		for _, sv := range sub {
+			if containsNilOrPlaceholder(sv) {
+				return true
+			}
+		}
+	case []any:
+		for _, sv := range sub {
+			if containsNilOrPlaceholder(sv) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sanitizeUpdateSecrets protects stored secrets during `apply` updates with
+// per-resource semantics matching the backend:
+//   - check: only checkSecretFields are touched; if a field is nil, a
+//     redaction placeholder, or a map/slice containing any nil or placeholder
+//     entry, the whole field is omitted (the backend replaces map secret fields
+//     whole when non-null, so stripping only one key would delete the others).
+//   - notification: backend _unmask_config requires "******" to be echoed back
+//     unchanged for stored secrets, and returns 400 if "******" is sent for an
+//     unset secret (which GET returns as null). Leave nil and "******"
+//     untouched; rewrite only non-backend placeholders ("***", "<redacted>",
+//     "[REDACTED]") on SECRET_CONFIG_KEYS to "******".
+//   - all other kinds: untouched.
+func sanitizeUpdateSecrets(kind string, body map[string]any) {
+	switch kind {
+	case "check":
+		for k := range checkSecretFields {
+			v, exists := body[k]
+			if !exists {
+				continue
+			}
+			if containsNilOrPlaceholder(v) {
+				delete(body, k)
+			}
+		}
+	case "notification":
+		cfg, ok := body["config"].(map[string]any)
+		if !ok {
+			return
+		}
+		for sk, sv := range cfg {
+			if !notificationSecretConfigKeys[sk] {
+				continue
+			}
+			if sv == nil || sv == backendSecretMask {
+				continue
+			}
+			if isRedactedPlaceholder(sv) {
+				cfg[sk] = backendSecretMask
+			}
+		}
+	}
 }
 
 // toIntID normalizes a document's "id" value (a float64 after the YAML->JSON

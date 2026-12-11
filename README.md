@@ -155,7 +155,7 @@ syschecks apply -f <file.yaml>
 syschecks apply -f -   # read the document(s) from stdin
 ```
 
-`apply` accepts one or more YAML/JSON documents separated by a line containing exactly `---`. Each document must carry a `kind: <resource>` field (one of the resource names above); a document with an `id` is routed to that resource's `update`, one without is routed to `create`. `-f -` reads from stdin instead of a file, so `syschecks <resource> get <id> -o yaml` output can be piped straight into `apply` — a real get response doesn't carry a `kind` field yet, so a `kind: <resource>` line has to be added to the piped document first (e.g. with `yq` or a small wrapper script); once it does, `get -o yaml | apply -f -` reproduces the same `update` request body a direct `syschecks <resource> update <id>` call would have sent (see `internal/cli/roundtrip_test.go`, which asserts exactly this for `check` and `team`).
+`apply` accepts one or more YAML/JSON documents separated by a line containing exactly `---`. Each document must carry a `kind: <resource>` field (one of the resource names above); a document with an `id` is routed to that resource's `update`, one without is routed to `create`. `-f -` reads from stdin instead of a file, and `<resource> get -o yaml` emits a single object carrying `kind: <resource>`, so `syschecks <resource> get <id> -o yaml | syschecks apply -f -` round-trips directly without manual edits (see `internal/cli/roundtrip_test.go`). `check get` omits secret fields by default (use `--show-secrets` to include them), and `apply` strips null/redacted placeholders on update so server-side secrets are preserved.
 
 Example:
 

@@ -5,7 +5,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
-	"github.com/systeampl/syschecks-cli/internal/output"
 	"github.com/systeampl/syschecks-go/models"
 )
 
@@ -112,8 +111,11 @@ func newOrgGetCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("getting org %q: %v", args[0], err)
 			}
-			row := output.Row{"id": o.Id, "name": o.Name, "slug": deref(o.Slug)}
-			return renderTable(env.Out, env.Format, env.Quiet, env.NoColor, output.Table{Cols: orgCols, Rows: []output.Row{row}})
+			item, err := toMap(o)
+			if err != nil {
+				return clierr.Config("encoding org %q: %v", args[0], err)
+			}
+			return renderOne(env, orgCols, withKind("org", item))
 		},
 	}
 }

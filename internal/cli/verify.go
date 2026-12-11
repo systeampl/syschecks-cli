@@ -92,7 +92,7 @@ func newVerifyCmd() *cobra.Command {
 
 			gf := globalsFrom(cmd)
 			if gf.Output == "json" || gf.Output == "yaml" {
-				return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
+				return renderObject(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
 					Cols: []string{"url", "status", "ok"},
 					Rows: []output.Row{{"url": target, "status": resp.StatusCode, "ok": true}},
 				})

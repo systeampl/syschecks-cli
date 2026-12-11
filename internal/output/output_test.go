@@ -178,3 +178,38 @@ func TestColorOnlyAffectsStatusColumnNotCheckName(t *testing.T) {
 		t.Fatalf("status column 'DOWN' must be colored red: %q", out)
 	}
 }
+
+func TestRenderSingleObjectJSONAndYAML(t *testing.T) {
+	tbl := Table{Cols: []string{"id", "name"}, Rows: []Row{{"id": 1, "name": "web", "kind": "check"}}}
+
+	var j bytes.Buffer
+	if err := Render(&j, "json", false, tbl, WithSingleObject(true)); err != nil {
+		t.Fatalf("Render json: %v", err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(j.String()), "{") {
+		t.Fatalf("single object json should start with '{', got: %q", j.String())
+	}
+
+	var y bytes.Buffer
+	if err := Render(&y, "yaml", false, tbl, WithSingleObject(true)); err != nil {
+		t.Fatalf("Render yaml: %v", err)
+	}
+	if strings.HasPrefix(strings.TrimSpace(y.String()), "-") {
+		t.Fatalf("single object yaml should not be a list, got: %q", y.String())
+	}
+}
+
+func TestRenderDetailViewVerticalTable(t *testing.T) {
+	tbl := Table{
+		Cols: []string{"check_id", "max_status"},
+		Rows: []Row{{"check_id": 392, "max_status": "DEGRADED"}},
+	}
+	var b bytes.Buffer
+	if err := Render(&b, "table", false, tbl, WithDetailView(true)); err != nil {
+		t.Fatalf("Render detail view: %v", err)
+	}
+	out := b.String()
+	if !strings.Contains(out, "FIELD") || !strings.Contains(out, "check_id") || !strings.Contains(out, "392") {
+		t.Fatalf("detail view output = %q", out)
+	}
+}

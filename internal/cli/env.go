@@ -34,6 +34,15 @@ func renderTable(w io.Writer, format string, quiet, noColor bool, t output.Table
 	return output.Render(w, format, quiet, t, output.WithColor(output.ShouldColor(w, noColor)))
 }
 
+// renderObject is renderTable with WithSingleObject(true), so single-resource
+// commands emit a single JSON/YAML object rather than a 1-element array.
+func renderObject(w io.Writer, format string, quiet, noColor bool, t output.Table) error {
+	return output.Render(w, format, quiet, t,
+		output.WithColor(output.ShouldColor(w, noColor)),
+		output.WithSingleObject(true),
+	)
+}
+
 // cmdEnv resolves config (flags -> context -> env -> token file), builds the
 // SDK client, and returns a cmdCtx ready for a command's RunE. On resolution
 // failure it returns a clierr.Config error (exit code 2).

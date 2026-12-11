@@ -66,7 +66,7 @@ func newProbeHTTPCmd() *cobra.Command {
 				"total":       r.Total.String(),
 				"cert_expiry": certExpiryString(r.CertExpiry),
 			}
-			if err := renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{Cols: probeHTTPCols, Rows: []output.Row{row}}); err != nil {
+			if err := renderObject(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{Cols: probeHTTPCols, Rows: []output.Row{row}}); err != nil {
 				return err
 			}
 			if !save {
@@ -146,7 +146,7 @@ func newProbeTLSCmd() *cobra.Command {
 				"dns_names":   strings.Join(r.DNSNames, ","),
 			}
 			gf := globalsFrom(cmd)
-			return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{Cols: probeTLSCols, Rows: []output.Row{row}})
+			return renderObject(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{Cols: probeTLSCols, Rows: []output.Row{row}})
 		},
 	}
 	c.Flags().DurationVar(&timeout, "timeout", probeDefaultTimeout, "abort the handshake after this long")

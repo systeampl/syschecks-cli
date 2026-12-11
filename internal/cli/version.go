@@ -35,7 +35,7 @@ func newVersionCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			gf := globalsFrom(cmd)
 			if gf.Output == "json" || gf.Output == "yaml" {
-				return renderTable(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
+				return renderObject(cmd.OutOrStdout(), gf.Output, gf.Quiet, gf.NoColor, output.Table{
 					Cols: []string{"version"},
 					Rows: []output.Row{{"version": buildinfo.Version}},
 				})

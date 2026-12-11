@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"os"
 
@@ -16,6 +18,7 @@ import (
 // output writer/format, and the resolved org — all derived from config
 // resolution via cmdEnv.
 type cmdCtx struct {
+	Ctx     context.Context
 	SDK     *syschecks.Client
 	Out     io.Writer
 	Format  string
@@ -58,6 +61,8 @@ func buildCmdCtx(cmd *cobra.Command, tokenOverride string) (*cmdCtx, error) {
 	}
 	if tokenOverride != "" {
 		r.Token = tokenOverride
+	} else if gf.Token != "" && os.Getenv("SYSCHECKS_TOKEN") != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "Note: SYSCHECKS_TOKEN is set and takes precedence over --token")
 	}
 	var sdk *syschecks.Client
 	if gf.Verbose {
@@ -68,5 +73,9 @@ func buildCmdCtx(cmd *cobra.Command, tokenOverride string) (*cmdCtx, error) {
 	if err != nil {
 		return nil, clierr.Config("building client: %v", err)
 	}
-	return &cmdCtx{SDK: sdk, Out: cmd.OutOrStdout(), Format: gf.Output, Quiet: gf.Quiet, NoColor: gf.NoColor, Org: r.Org}, nil
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return &cmdCtx{Ctx: ctx, SDK: sdk, Out: cmd.OutOrStdout(), Format: gf.Output, Quiet: gf.Quiet, NoColor: gf.NoColor, Org: r.Org}, nil
 }

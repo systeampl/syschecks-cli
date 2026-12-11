@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -30,8 +31,10 @@ func newAgentCmd() *cobra.Command {
 
 func newAgentListCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List agents in an organization",
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List agents in an organization",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {
@@ -91,11 +94,11 @@ func newAgentDeleteCmd() *cobra.Command {
 			if _, err := env.SDK.Organizations.DeleteOrgAgent(cmd.Context(), orgID, id); err != nil {
 				return clierr.Config("deleting agent %d: %v", id, err)
 			}
-			cmd.Printf("agent %d deleted\n", id)
+			fmt.Fprintf(cmd.OutOrStdout(), "agent %d deleted\n", id)
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&yes, "yes", false, "skip the confirmation prompt")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	return c
 }
 
@@ -106,6 +109,7 @@ func newAgentTokenCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
 		Short: "Create an agent registration token",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := cmdEnv(cmd)
 			if err != nil {

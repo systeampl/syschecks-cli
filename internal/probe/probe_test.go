@@ -103,3 +103,30 @@ func TestTLSAgainstLocalServer(t *testing.T) {
 		t.Errorf("cert expiry %v is in the past", r.CertExpiry)
 	}
 }
+
+func TestNormalizeTLSAddrDefaultsToPort443(t *testing.T) {
+	cases := []struct {
+		in       string
+		wantHost string
+		wantAddr string
+		wantErr  bool
+	}{
+		{"syschecks.com", "syschecks.com", "syschecks.com:443", false},
+		{"syschecks.com:8443", "syschecks.com", "syschecks.com:8443", false},
+		{"[::1]", "::1", "[::1]:443", false},
+		{"[::1]:8443", "::1", "[::1]:8443", false},
+		{"bad:host:port", "", "", true},
+	}
+	for _, tc := range cases {
+		host, addr, err := normalizeTLSAddr(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("normalizeTLSAddr(%q) expected error, got (%q, %q)", tc.in, host, addr)
+			}
+			continue
+		}
+		if err != nil || host != tc.wantHost || addr != tc.wantAddr {
+			t.Errorf("normalizeTLSAddr(%q) = (%q, %q, %v), want (%q, %q, nil)", tc.in, host, addr, err, tc.wantHost, tc.wantAddr)
+		}
+	}
+}

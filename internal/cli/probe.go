@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -89,7 +90,7 @@ func newProbeHTTPCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("saving check for %s: %v", target, err)
 			}
-			cmd.Printf("created check %d (%s)\n", chk.Id, chk.Name)
+			fmt.Fprintf(cmd.OutOrStdout(), "created check %d (%s)\n", chk.Id, chk.Name)
 			return nil
 		},
 	}
@@ -128,8 +129,8 @@ func newProbeDNSCmd() *cobra.Command {
 func newProbeTLSCmd() *cobra.Command {
 	var timeout time.Duration
 	c := &cobra.Command{
-		Use:   "tls <host:port>",
-		Short: "Perform a raw TLS handshake and report cert/cipher info",
+		Use:   "tls <host[:port]>",
+		Short: "Perform a raw TLS handshake and report cert/cipher info (defaults to port 443)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)

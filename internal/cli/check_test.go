@@ -5,16 +5,33 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestCheckRunWaitDownReturnsExitCode1 is the load-bearing CI contract for
 // this task: `check run <id> --wait` must exit 1 when the check settles DOWN.
 func TestCheckRunWaitDownReturnsExitCode1(t *testing.T) {
+	prev := checkSettlePollInterval
+	checkSettlePollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { checkSettlePollInterval = prev })
+
 	api := newFakeAPI(t)
-	api.On("POST", "/api/checks/5/run-now", 200, map[string]any{})
-	api.On("GET", "/api/checks/5", 200, map[string]any{
-		"id": 5, "name": "x", "status": "DOWN",
-		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+	var triggered bool
+	api.OnRequest("POST", "/api/checks/5/run-now", func(*http.Request) (int, any) {
+		triggered = true
+		return 200, map[string]any{"queued": true}
+	})
+	api.OnRequest("GET", "/api/checks/5", func(*http.Request) (int, any) {
+		if !triggered {
+			return 200, map[string]any{
+				"id": 5, "name": "x", "status": "UP", "last_ping": "2026-01-01T00:00:00Z",
+				"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+			}
+		}
+		return 200, map[string]any{
+			"id": 5, "name": "x", "status": "DOWN", "last_ping": "2026-01-01T00:00:05Z",
+			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:05Z", "uuid": "u",
+		}
 	})
 
 	err := runCLIErr(t, "check", "run", "5", "--wait", "--timeout", "2s")
@@ -24,16 +41,73 @@ func TestCheckRunWaitDownReturnsExitCode1(t *testing.T) {
 }
 
 func TestCheckRunWaitUpSucceeds(t *testing.T) {
+	prev := checkSettlePollInterval
+	checkSettlePollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { checkSettlePollInterval = prev })
+
 	api := newFakeAPI(t)
-	api.On("POST", "/api/checks/7/run-now", 200, map[string]any{})
-	api.On("GET", "/api/checks/7", 200, map[string]any{
-		"id": 7, "name": "y", "status": "UP",
-		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+	var triggered bool
+	api.OnRequest("POST", "/api/checks/7/run-now", func(*http.Request) (int, any) {
+		triggered = true
+		return 200, map[string]any{"queued": true}
+	})
+	api.OnRequest("GET", "/api/checks/7", func(*http.Request) (int, any) {
+		lp := "2026-01-01T00:00:00Z"
+		if triggered {
+			lp = "2026-01-01T00:00:05Z"
+		}
+		return 200, map[string]any{
+			"id": 7, "name": "y", "status": "UP", "last_ping": lp,
+			"created_at": "2026-01-01T00:00:00Z", "updated_at": lp, "uuid": "u",
+		}
 	})
 
 	out := runCLIOut(t, "check", "run", "7", "--wait", "--timeout", "2s")
 	if !strings.Contains(out, "UP") {
 		t.Fatalf("check run --wait output = %q", out)
+	}
+}
+
+func TestCheckRunWaitWaitsPastStaleResultAndTimesOut(t *testing.T) {
+	prev := checkSettlePollInterval
+	checkSettlePollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { checkSettlePollInterval = prev })
+
+	api := newFakeAPI(t)
+	api.On("POST", "/api/checks/8/run-now", 200, map[string]any{"queued": true})
+	api.On("GET", "/api/checks/8", 200, map[string]any{
+		"id": 8, "name": "stale", "status": "UP", "last_ping": "2026-01-01T00:00:00Z",
+		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+	})
+
+	err := runCLIErr(t, "check", "run", "8", "--wait", "--timeout", "50ms")
+	if got := exitCode(err); got != 2 {
+		t.Fatalf("stale check run --wait exit code = %d, want 2 (timeout): err=%v", got, err)
+	}
+}
+
+func TestCheckUpdateAndDeleteByName(t *testing.T) {
+	api := newFakeAPI(t)
+	api.On("GET", "/api/checks/", 200, []map[string]any{
+		{"id": 4, "name": "web", "type": "http", "status": "UP"},
+	})
+	api.On("PUT", "/api/checks/4", 200, map[string]any{
+		"id": 4, "name": "web", "status": "UP",
+		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
+	})
+	var deleted bool
+	api.OnRequest("DELETE", "/api/checks/4", func(*http.Request) (int, any) {
+		deleted = true
+		return 200, map[string]any{}
+	})
+
+	out := runCLIOut(t, "check", "update", "web", "--interval", "30")
+	if !strings.Contains(out, "4") {
+		t.Fatalf("check update by name output = %q", out)
+	}
+	out = runCLIOut(t, "check", "rm", "web", "-y")
+	if !deleted || !strings.Contains(out, "4") {
+		t.Fatalf("check rm by name: deleted=%v out=%q", deleted, out)
 	}
 }
 

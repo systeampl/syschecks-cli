@@ -146,3 +146,35 @@ func TestRenderQuietWithNoColumnsDoesNotPanic(t *testing.T) {
 		t.Fatalf("quiet with no columns = %q, want a single blank line", got)
 	}
 }
+
+func TestNilCellsRenderAsDash(t *testing.T) {
+	var b bytes.Buffer
+	tbl := Table{Cols: []string{"id", "label"}, Rows: []Row{{"id": 1, "label": nil}}}
+	if err := Render(&b, "table", false, tbl); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if strings.Contains(b.String(), "<nil>") {
+		t.Fatalf("table rendered literal <nil>: %q", b.String())
+	}
+	if !strings.Contains(b.String(), "-") {
+		t.Fatalf("table did not render '-' for nil cell: %q", b.String())
+	}
+}
+
+func TestColorOnlyAffectsStatusColumnNotCheckName(t *testing.T) {
+	tbl := Table{
+		Cols: []string{"id", "name", "status"},
+		Rows: []Row{{"id": 1, "name": "NEW API", "status": "DOWN"}},
+	}
+	var colored bytes.Buffer
+	if err := Render(&colored, "table", false, tbl, WithColor(true)); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	out := colored.String()
+	if strings.Contains(out, "\x1b[36mNEW\x1b[0m") {
+		t.Fatalf("check name word 'NEW' must not be colored: %q", out)
+	}
+	if !strings.Contains(out, "\x1b[31mDOWN\x1b[0m") {
+		t.Fatalf("status column 'DOWN' must be colored red: %q", out)
+	}
+}

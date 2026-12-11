@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"context"
+	"strconv"
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
@@ -26,7 +26,7 @@ func init() {
 	register(&Resource{
 		Name: "org", Cols: orgCols, Org: OrgNone, Fields: orgFields,
 		listFn: func(env *cmdCtx, _ *int) ([]map[string]any, error) {
-			orgs, err := env.SDK.Organizations.ListOrganizations(context.Background())
+			orgs, err := env.SDK.Organizations.ListOrganizations(env.Ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -37,7 +37,7 @@ func init() {
 			return items, nil
 		},
 		getFn: func(env *cmdCtx, _ *int, id int) (map[string]any, error) {
-			o, err := env.SDK.Organizations.GetOrganization(context.Background(), id)
+			o, err := env.SDK.Organizations.GetOrganization(env.Ctx, id)
 			if err != nil {
 				return nil, err
 			}
@@ -48,7 +48,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			o, err := env.SDK.Organizations.CreateOrganization(context.Background(), b)
+			o, err := env.SDK.Organizations.CreateOrganization(env.Ctx, b)
 			if err != nil {
 				return nil, err
 			}
@@ -59,7 +59,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			o, err := env.SDK.Organizations.UpdateOrganization(context.Background(), id, b)
+			o, err := env.SDK.Organizations.UpdateOrganization(env.Ctx, id, b)
 			if err != nil {
 				return nil, err
 			}
@@ -72,11 +72,11 @@ func init() {
 			// already passed the CLI's own --yes confirmation gate, so
 			// fetching the name and supplying it automatically is correct
 			// rather than asking the user to type it again.
-			o, err := env.SDK.Organizations.GetOrganization(context.Background(), id)
+			o, err := env.SDK.Organizations.GetOrganization(env.Ctx, id)
 			if err != nil {
 				return err
 			}
-			_, err = env.SDK.Organizations.DeleteOrganization(context.Background(), id, &models.DeleteOrganizationParams{Confirm: &o.Name})
+			_, err = env.SDK.Organizations.DeleteOrganization(env.Ctx, id, &models.DeleteOrganizationParams{Confirm: &o.Name})
 			return err
 		},
 	})
@@ -95,7 +95,7 @@ func newOrgCmd() *cobra.Command {
 
 func newOrgGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "get <slug>",
+		Use:   "get <id|slug>",
 		Short: "Show a single organization",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,7 +103,12 @@ func newOrgGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			o, err := env.SDK.Organizations.GetOrganizationBySlug(cmd.Context(), args[0])
+			var o *models.OrganizationWithPlanResponse
+			if id, parseErr := strconv.Atoi(args[0]); parseErr == nil {
+				o, err = env.SDK.Organizations.GetOrganization(cmd.Context(), id)
+			} else {
+				o, err = env.SDK.Organizations.GetOrganizationBySlug(cmd.Context(), args[0])
+			}
 			if err != nil {
 				return clierr.Config("getting org %q: %v", args[0], err)
 			}

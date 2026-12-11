@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -33,8 +34,9 @@ type checkListItem struct {
 }
 
 // checkSettlePollInterval is how often `check run --wait` re-polls
-// GetCheckDetails while waiting for the check to settle.
-const checkSettlePollInterval = 2 * time.Second
+// GetCheckDetails while waiting for the check to settle. Var (not const) so
+// tests can shrink the poll cadence without waiting seconds.
+var checkSettlePollInterval = 2 * time.Second
 
 // Listing checks is paged: the API caps a page at 500 and defaults to 100, so
 // asking once returns a slice of a large organization with nothing to say so.
@@ -153,8 +155,9 @@ var checkFields = []Field{
 func init() {
 	register(&Resource{
 		Name: "check", Cols: checkListCols, Org: OrgParam, Fields: checkFields,
+		resolveIDFn: resolveCheckID,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
-			items, err := listChecksPaged(context.Background(), env, orgID)
+			items, err := listChecksPaged(env.Ctx, env, orgID)
 			if err != nil {
 				return nil, err
 			}
@@ -165,7 +168,7 @@ func init() {
 			return rows, nil
 		},
 		getFn: func(env *cmdCtx, _ *int, id int) (map[string]any, error) {
-			c, err := env.SDK.Checks.GetCheckDetails(context.Background(), id)
+			c, err := env.SDK.Checks.GetCheckDetails(env.Ctx, id)
 			if err != nil {
 				return nil, err
 			}
@@ -176,7 +179,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			c, err := env.SDK.Checks.CreateNewCheck(context.Background(), b)
+			c, err := env.SDK.Checks.CreateNewCheck(env.Ctx, b)
 			if err != nil {
 				return nil, err
 			}
@@ -187,14 +190,14 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			c, err := env.SDK.Checks.UpdateCheck(context.Background(), id, b)
+			c, err := env.SDK.Checks.UpdateCheck(env.Ctx, id, b)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(c)
 		},
 		deleteFn: func(env *cmdCtx, _ *int, id int) error {
-			_, err := env.SDK.Checks.RemoveCheck(context.Background(), id)
+			_, err := env.SDK.Checks.RemoveCheck(env.Ctx, id)
 			return err
 		},
 	})
@@ -259,42 +262,82 @@ func newCheckRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var prevLastPing string
+			var prevStatus models.CheckStatus
+			if wait {
+				before, err := env.SDK.Checks.GetCheckDetails(cmd.Context(), id)
+				if err != nil {
+					return clierr.Config("fetching check %d before run: %v", id, err)
+				}
+				prevLastPing = deref(before.LastPing)
+				prevStatus = before.Status
+			}
 			if _, err := env.SDK.Checks.RunCheckNow(cmd.Context(), id); err != nil {
 				return clierr.Config("running check %d: %v", id, err)
 			}
 			if !wait {
-				cmd.Printf("triggered check %d\n", id)
+				fmt.Fprintf(cmd.OutOrStdout(), "triggered check %d\n", id)
 				return nil
 			}
-			status, err := waitForCheckSettle(cmd.Context(), env, id, timeout)
+			status, err := waitForCheckSettle(cmd.Context(), env, id, prevLastPing, prevStatus, timeout)
 			if err != nil {
 				return err
 			}
 			if status == models.DOWN {
 				return clierr.Fail("check %d is DOWN", id)
 			}
-			cmd.Printf("check %d is %s\n", id, status)
+			fmt.Fprintf(cmd.OutOrStdout(), "check %d is %s\n", id, status)
 			return nil
 		},
 	}
 	c.Flags().BoolVar(&wait, "wait", false, "wait for the check to settle after triggering")
-	c.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "max time to wait with --wait")
+	c.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "max time to wait with --wait")
 	return c
 }
 
+// isTerminalCheckStatus reports whether s is a settled post-run status.
+func isTerminalCheckStatus(s models.CheckStatus) bool {
+	return s == models.UP || s == models.DOWN || s == models.DEGRADED
+}
+
+// checkRunCompleted reports whether c reflects a check execution newer than
+// the pre-trigger snapshot (prevLastPing, prevStatus). Comparing server-side
+// last_ping values avoids client/server clock skew; when a brand-new check
+// had no prior last_ping and non-terminal status, transitioning to a terminal
+// status also counts as completion.
+func checkRunCompleted(prevLastPing string, prevStatus models.CheckStatus, c *models.CheckResponse) bool {
+	if !isTerminalCheckStatus(c.Status) {
+		return false
+	}
+	curLastPing := deref(c.LastPing)
+	if curLastPing != "" {
+		if prevLastPing == "" {
+			return true
+		}
+		if curLastPing != prevLastPing {
+			prevT, errP := time.Parse(time.RFC3339Nano, prevLastPing)
+			curT, errC := time.Parse(time.RFC3339Nano, curLastPing)
+			if errP == nil && errC == nil {
+				return curT.After(prevT)
+			}
+			return true
+		}
+		return false
+	}
+	return prevLastPing == "" && !isTerminalCheckStatus(prevStatus)
+}
+
 // waitForCheckSettle polls GetCheckDetails on checkSettlePollInterval until
-// the check's status is terminal (UP, DOWN, DEGRADED) or timeout elapses.
-// The first poll happens immediately, with no leading sleep, so a check that
-// has already settled by the time run-now returns resolves without delay.
-func waitForCheckSettle(ctx context.Context, env *cmdCtx, id int, timeout time.Duration) (models.CheckStatus, error) {
+// the triggered run records a newer last_ping with a terminal status (UP,
+// DOWN, DEGRADED) or timeout elapses.
+func waitForCheckSettle(ctx context.Context, env *cmdCtx, id int, prevLastPing string, prevStatus models.CheckStatus, timeout time.Duration) (models.CheckStatus, error) {
 	deadline := time.Now().Add(timeout)
 	for {
 		c, err := env.SDK.Checks.GetCheckDetails(ctx, id)
 		if err != nil {
 			return "", clierr.Config("polling check %d: %v", id, err)
 		}
-		switch c.Status {
-		case models.UP, models.DOWN, models.DEGRADED:
+		if checkRunCompleted(prevLastPing, prevStatus, c) {
 			return c.Status, nil
 		}
 		if time.Now().After(deadline) {
@@ -343,7 +386,7 @@ func setCheckActive(cmd *cobra.Command, arg string, active bool, verb string) er
 	if err != nil {
 		return clierr.Config("updating check %d: %v", id, err)
 	}
-	cmd.Printf("check %d (%s) %s\n", c.Id, c.Name, verb)
+	fmt.Fprintf(cmd.OutOrStdout(), "check %d (%s) %s\n", c.Id, c.Name, verb)
 	return nil
 }
 
@@ -364,7 +407,7 @@ func newCheckTestAlertCmd() *cobra.Command {
 			if _, err := env.SDK.Checks.SendTestAlert(cmd.Context(), id, models.SendTestAlertJSONRequestBody{}); err != nil {
 				return clierr.Config("sending test alert for check %d: %v", id, err)
 			}
-			cmd.Printf("test alert sent for check %d\n", id)
+			fmt.Fprintf(cmd.OutOrStdout(), "test alert sent for check %d\n", id)
 			return nil
 		},
 	}

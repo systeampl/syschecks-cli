@@ -76,6 +76,7 @@ func newApplyCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "apply",
 		Short: "Create or update resources from a YAML/JSON file (kind: <resource> per document)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := readApplySource(cmd, file)
 			if err != nil {
@@ -93,12 +94,12 @@ func newApplyCmd() *cobra.Command {
 				if err != nil {
 					return clierr.Config("document %d: %v", i+1, err)
 				}
-				cmd.Printf("%v\n", item["id"])
+				fmt.Fprintf(cmd.OutOrStdout(), "%v\n", item["id"])
 			}
 			return nil
 		},
 	}
-	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply (\"-\" reads stdin, enabling `get -o yaml | apply -f -`)")
+	c.Flags().StringVarP(&file, "file", "f", "", "path to a YAML/JSON file with one or more documents to apply ('-' reads stdin)")
 	_ = c.MarkFlagRequired("file")
 	return c
 }

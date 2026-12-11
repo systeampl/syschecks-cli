@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -14,17 +13,25 @@ import (
 // the union of what each showed before (get additionally has description).
 var projectCols = []string{"id", "name", "description"}
 
-// projectFields is the flag/-f schema for `project create`/`project update`,
-// generated from the flat scalar fields of models.ProjectCreate: just name.
+// projectFields is the flag/-f schema for `project create`, generated from the
+// flat scalar fields of models.ProjectCreate: just name.
 var projectFields = []Field{
 	{Name: "name", JSONKey: "name", Kind: "string", Required: true, Help: "name"},
 }
 
+// projectUpdateFields mirrors models.ProjectUpdate, adding description and
+// access_control_enabled which the update endpoint supports.
+var projectUpdateFields = []Field{
+	{Name: "access-control-enabled", JSONKey: "access_control_enabled", Kind: "bool", Required: false, Help: "enable per-project access control"},
+	{Name: "description", JSONKey: "description", Kind: "string", Required: false, Help: "description"},
+	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+}
+
 func init() {
 	register(&Resource{
-		Name: "project", Cols: projectCols, Org: OrgArg, Fields: projectFields,
+		Name: "project", Cols: projectCols, Org: OrgArg, Fields: projectFields, UpdateFields: projectUpdateFields,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
-			projects, err := env.SDK.Organizations.ListOrganizationProjects(context.Background(), *orgID, nil)
+			projects, err := env.SDK.Organizations.ListOrganizationProjects(env.Ctx, *orgID, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -39,7 +46,7 @@ func init() {
 			return items, nil
 		},
 		getFn: func(env *cmdCtx, orgID *int, id int) (map[string]any, error) {
-			p, err := env.SDK.Organizations.GetOrganizationProject(context.Background(), *orgID, id)
+			p, err := env.SDK.Organizations.GetOrganizationProject(env.Ctx, *orgID, id)
 			if err != nil {
 				return nil, err
 			}
@@ -50,7 +57,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			p, err := env.SDK.Organizations.CreateOrganizationProject(context.Background(), *orgID, b)
+			p, err := env.SDK.Organizations.CreateOrganizationProject(env.Ctx, *orgID, b)
 			if err != nil {
 				return nil, err
 			}
@@ -61,14 +68,14 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			p, err := env.SDK.Organizations.UpdateOrganizationProject(context.Background(), *orgID, id, b)
+			p, err := env.SDK.Organizations.UpdateOrganizationProject(env.Ctx, *orgID, id, b)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(p)
 		},
 		deleteFn: func(env *cmdCtx, orgID *int, id int) error {
-			_, err := env.SDK.Organizations.DeleteOrganizationProject(context.Background(), *orgID, id)
+			_, err := env.SDK.Organizations.DeleteOrganizationProject(env.Ctx, *orgID, id)
 			return err
 		},
 	})

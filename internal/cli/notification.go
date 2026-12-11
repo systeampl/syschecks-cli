@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -23,11 +23,17 @@ var notificationFields = []Field{
 	{Name: "organization-id", JSONKey: "organization_id", Kind: "int", Required: false, Help: "organization id"},
 }
 
+var notificationUpdateFields = []Field{
+	{Name: "is-active", JSONKey: "is_active", Kind: "bool", Required: false, Help: "is active"},
+	{Name: "name", JSONKey: "name", Kind: "string", Required: false, Help: "name"},
+	{Name: "organization-id", JSONKey: "organization_id", Kind: "int", Required: false, Help: "organization id"},
+}
+
 func init() {
 	register(&Resource{
-		Name: "notification", Cols: notificationListCols, Org: OrgParam, Fields: notificationFields,
+		Name: "notification", Cols: notificationListCols, Org: OrgParam, Fields: notificationFields, UpdateFields: notificationUpdateFields,
 		listFn: func(env *cmdCtx, orgID *int) ([]map[string]any, error) {
-			channels, err := env.SDK.NotificationChannels.ListChannels(context.Background(), &models.ListChannelsParams{OrgId: orgID})
+			channels, err := env.SDK.NotificationChannels.ListChannels(env.Ctx, &models.ListChannelsParams{OrgId: orgID})
 			if err != nil {
 				return nil, err
 			}
@@ -42,7 +48,7 @@ func init() {
 			return items, nil
 		},
 		getFn: func(env *cmdCtx, _ *int, id int) (map[string]any, error) {
-			c, err := env.SDK.NotificationChannels.GetChannel(context.Background(), id)
+			c, err := env.SDK.NotificationChannels.GetChannel(env.Ctx, id)
 			if err != nil {
 				return nil, err
 			}
@@ -58,7 +64,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			c, err := env.SDK.NotificationChannels.CreateChannel(context.Background(), b)
+			c, err := env.SDK.NotificationChannels.CreateChannel(env.Ctx, b)
 			if err != nil {
 				return nil, err
 			}
@@ -69,14 +75,14 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			c, err := env.SDK.NotificationChannels.UpdateChannel(context.Background(), id, b)
+			c, err := env.SDK.NotificationChannels.UpdateChannel(env.Ctx, id, b)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(c)
 		},
 		deleteFn: func(env *cmdCtx, _ *int, id int) error {
-			_, err := env.SDK.NotificationChannels.DeleteChannel(context.Background(), id)
+			_, err := env.SDK.NotificationChannels.DeleteChannel(env.Ctx, id)
 			return err
 		},
 	})
@@ -109,7 +115,7 @@ func newNotificationTestCmd() *cobra.Command {
 			if err != nil {
 				return clierr.Config("testing notification channel %d: %v", id, err)
 			}
-			cmd.Printf("success=%t: %s\n", res.Success, res.Message)
+			fmt.Fprintf(cmd.OutOrStdout(), "success=%t: %s\n", res.Success, res.Message)
 			return nil
 		},
 	}

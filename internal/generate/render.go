@@ -89,7 +89,25 @@ func renderResource(cliName string, id int, label string, attrs map[string]any) 
 // existing live resource (identified by id) to the resource address the
 // matching renderResource call just generated.
 func renderImport(tfType, label string, id int) string {
-	return fmt.Sprintf("import {\n  to = %s.%s\n  id = %q\n}", tfType, label, fmt.Sprintf("%d", id))
+	return renderImportID(tfType, label, fmt.Sprintf("%d", id))
+}
+
+func renderImportID(tfType, label, importID string) string {
+	return fmt.Sprintf("import {\n  to = %s.%s\n  id = %q\n}", tfType, label, importID)
+}
+
+func renderImportForKind(kind, label string, id, orgID int) (string, error) {
+	spec, ok := specs[kind]
+	if !ok {
+		return "", fmt.Errorf("unknown resource kind %q", kind)
+	}
+	if spec.CompositeImportID {
+		if orgID <= 0 {
+			return "", fmt.Errorf("resource kind %q requires positive organization id for import block (got %d)", kind, orgID)
+		}
+		return renderImportID(spec.TFType, label, fmt.Sprintf("%d:%d", orgID, id)), nil
+	}
+	return renderImport(spec.TFType, label, id), nil
 }
 
 // renderVariable renders the sensitive string variable declaration used to

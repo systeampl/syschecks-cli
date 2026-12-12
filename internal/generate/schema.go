@@ -39,6 +39,9 @@ type Attr struct {
 type ResourceSpec struct {
 	// TFType is the Terraform resource type name (e.g. "systeam_check").
 	TFType string
+	// CompositeImportID is true when terraform-provider-systeam's ImportState
+	// expects "org_id:id" instead of a bare integer id (e.g. systeam_team).
+	CompositeImportID bool
 	// Attrs is the writable attribute list, in provider schema order.
 	Attrs []Attr
 	// SecretMapKeys are the keys of a MapAttribute (see Attr.Kind == AttrMap)
@@ -243,7 +246,8 @@ var specs = map[string]*ResourceSpec{
 		},
 	},
 	"team": {
-		TFType: "systeam_team",
+		TFType:            "systeam_team",
+		CompositeImportID: true,
 		Attrs: []Attr{
 			{Name: "organization_id", Kind: AttrInt},
 			{Name: "name", Kind: AttrString},

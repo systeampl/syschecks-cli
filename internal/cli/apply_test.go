@@ -2,11 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/systeampl/syschecks-cli/internal/clierr"
+	yaml "sigs.k8s.io/yaml"
 )
 
 // registerTestResource registers r in the package-level registry for the
@@ -93,6 +96,10 @@ func TestApplyDispatchesMultiDocToCreateAndUpdate(t *testing.T) {
 	}
 	if _, ok := updatedBody["kind"]; ok {
 		t.Fatalf("updateFn body must not contain kind: %#v", updatedBody)
+	}
+	wantOut := "widget/1 created (widget-one)\ngadget/5 updated (gadget-five)\n"
+	if buf.String() != wantOut {
+		t.Fatalf("apply default stdout = %q, want %q", buf.String(), wantOut)
 	}
 }
 
@@ -300,5 +307,113 @@ func TestBodyFromFlagsAndFileSatisfiesRequiredFromFile(t *testing.T) {
 	}
 	if created["name"] != "file-only-name" {
 		t.Fatalf("created[name] = %v, want file-only-name", created["name"])
+	}
+}
+
+func TestApplyOutputModesQuietAndJSON(t *testing.T) {
+	setCrudTestEnv(t)
+	r := &Resource{
+		Name: "anon", Cols: []string{"id"}, Org: OrgNone,
+		createFn: func(env *cmdCtx, o *int, b map[string]any) (map[string]any, error) {
+			res := map[string]any{"id": 1}
+			if n, ok := b["name"]; ok {
+				res["name"] = n
+			}
+			return res, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	doc := "kind: anon\nname: alpha\n---\nkind: anon\n"
+	path := writeTempFile(t, "multi.yaml", doc)
+
+	// Default table output prints kind/id action (name) and omits () when unnamed.
+	defaultOut, err := runCLI(t, "", "apply", "-f", path)
+	if err != nil {
+		t.Fatalf("apply default: %v", err)
+	}
+	wantDefault := "anon/1 created (alpha)\nanon/1 created\n"
+	if defaultOut != wantDefault {
+		t.Fatalf("default output = %q, want %q", defaultOut, wantDefault)
+	}
+
+	// Quiet mode keeps bare IDs one per line for shell pipelines.
+	quietOut, err := runCLI(t, "", "apply", "-q", "-f", path)
+	if err != nil {
+		t.Fatalf("apply -q: %v", err)
+	}
+	if quietOut != "1\n1\n" {
+		t.Fatalf("quiet output = %q, want %q", quietOut, "1\n1\n")
+	}
+
+	// JSON output returns structured rows with kind, id, action, and optional name.
+	jsonOut, err := runCLI(t, "", "apply", "-o", "json", "-f", path)
+	if err != nil {
+		t.Fatalf("apply -o json: %v", err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &rows); err != nil {
+		t.Fatalf("unmarshal apply -o json: %v\noutput: %s", err, jsonOut)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("apply -o json len = %d, want 2: %s", len(rows), jsonOut)
+	}
+	if rows[0]["kind"] != "anon" || rows[0]["action"] != "created" || rows[0]["name"] != "alpha" {
+		t.Fatalf("row[0] = %#v", rows[0])
+	}
+	if _, hasName := rows[1]["name"]; hasName {
+		t.Fatalf("unnamed row[1] should omit name, got %#v", rows[1])
+	}
+}
+
+func TestApplyStructuredFlushesPartialSuccessOnLaterDocError(t *testing.T) {
+	setCrudTestEnv(t)
+	calls := 0
+	r := &Resource{
+		Name: "partial", Cols: []string{"id", "name"}, Org: OrgNone,
+		createFn: func(env *cmdCtx, o *int, b map[string]any) (map[string]any, error) {
+			calls++
+			if b["name"] == "boom" {
+				return nil, fmt.Errorf("simulated server failure")
+			}
+			return map[string]any{"id": 42, "name": b["name"]}, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	doc := "kind: partial\nname: first-ok\n---\nkind: partial\nname: boom\n"
+	path := writeTempFile(t, "partial-fail.yaml", doc)
+
+	// JSON mode: document 2 fails (non-zero exit), stdout still emits valid JSON
+	// containing document 1's committed ID.
+	jsonOut, jsonErr, jsonCode := runCLISeparate(t, "apply", "-o", "json", "-f", path)
+	if jsonCode == 0 {
+		t.Fatalf("expected non-zero exit code on doc 2 failure, stdout=%q stderr=%q", jsonOut, jsonErr)
+	}
+	var jsonRows []map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &jsonRows); err != nil {
+		t.Fatalf("partial JSON stdout is not valid JSON: %v\nstdout=%q\nstderr=%q", err, jsonOut, jsonErr)
+	}
+	if len(jsonRows) != 1 || jsonRows[0]["kind"] != "partial" || jsonRows[0]["action"] != "created" || jsonRows[0]["name"] != "first-ok" {
+		t.Fatalf("partial JSON rows = %#v, want 1 row for first-ok", jsonRows)
+	}
+	if jsonRows[0]["id"] != float64(42) {
+		t.Fatalf("partial JSON id = %#v, want 42", jsonRows[0]["id"])
+	}
+
+	// YAML mode: same partial-flush guarantee.
+	yamlOut, yamlErr, yamlCode := runCLISeparate(t, "apply", "-o", "yaml", "-f", path)
+	if yamlCode == 0 {
+		t.Fatalf("expected non-zero exit code on doc 2 failure (yaml), stdout=%q stderr=%q", yamlOut, yamlErr)
+	}
+	var yamlRows []map[string]any
+	if err := yaml.Unmarshal([]byte(yamlOut), &yamlRows); err != nil {
+		t.Fatalf("partial YAML stdout is not valid YAML: %v\nstdout=%q\nstderr=%q", err, yamlOut, yamlErr)
+	}
+	if len(yamlRows) != 1 || yamlRows[0]["kind"] != "partial" || yamlRows[0]["action"] != "created" || yamlRows[0]["name"] != "first-ok" {
+		t.Fatalf("partial YAML rows = %#v, want 1 row for first-ok", yamlRows)
+	}
+	if yamlRows[0]["id"] != float64(42) {
+		t.Fatalf("partial YAML id = %#v, want 42", yamlRows[0]["id"])
 	}
 }

@@ -150,8 +150,6 @@ func newGenerateHCLCmd(tool, label string) *cobra.Command {
 				}
 				sort.Ints(ids)
 
-				tfType, _ := generate.TFType(kind)
-
 				for _, id := range ids {
 					full, err := r.getFn(env, &orgID, id)
 					if err != nil {
@@ -169,8 +167,16 @@ func newGenerateHCLCmd(tool, label string) *cobra.Command {
 					if err != nil {
 						return clierr.Config("%s: rendering %s %d: %v", errPrefix, kind, id, err)
 					}
+					resOrgID := orgID
+					if oid, ok := intFromAny(full["organization_id"]); ok && oid > 0 {
+						resOrgID = oid
+					}
+					impBlock, err := generate.RenderImportForKind(kind, label, id, resOrgID)
+					if err != nil {
+						return clierr.Config("%s: rendering import for %s %d: %v", errPrefix, kind, id, err)
+					}
 					fileBlocks[kind] = append(fileBlocks[kind], block)
-					importLines = append(importLines, generate.RenderImport(tfType, label, id))
+					importLines = append(importLines, impBlock)
 					for _, v := range vars {
 						varDecls[v] = true
 					}

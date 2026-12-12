@@ -155,11 +155,23 @@ syschecks apply -f <file.yaml>
 syschecks apply -f -   # read the document(s) from stdin
 ```
 
-`apply` accepts one or more YAML/JSON documents separated by a line containing exactly `---`. Each document must carry a `kind: <resource>` field (one of the resource names above); a document with an `id` is routed to that resource's `update`, one without is routed to `create`. `-f -` reads from stdin instead of a file, and `<resource> get -o yaml` emits a single object carrying `kind: <resource>`, so `syschecks <resource> get <id> -o yaml | syschecks apply -f -` round-trips directly without manual edits (see `internal/cli/roundtrip_test.go`). `check get` omits secret fields by default (use `--show-secrets` to include them), and `apply` strips null/redacted placeholders on update so server-side secrets are preserved.
+`apply` accepts one or more YAML/JSON documents separated by a line containing exactly `---`. Each document must carry a `kind: <resource>` field (one of the resource names above); a document with an `id` is routed to that resource's `update`, one without is routed to `create`. By default `apply` prints one summary line per document (`<kind>/<id> created|updated (<name>)`); pass `-q` for bare IDs or `-o json`/`-o yaml` for structured output. `-f -` reads from stdin instead of a file, and `<resource> get -o yaml` emits a single object carrying `kind: <resource>`, so `syschecks <resource> get <id> -o yaml | syschecks apply -f -` round-trips directly without manual edits (see `internal/cli/roundtrip_test.go`). `check get` omits secret fields by default (use `--show-secrets` to include them), and `apply` strips null/redacted placeholders on update so server-side secrets are preserved.
 
-Example:
+Example (note that `email` notification channel `config.recipients` is a comma-separated string):
 
 ```yaml
+kind: notification
+name: Ops Email
+channel_type: email
+config:
+  recipients: "ops@example.com,oncall@example.com"
+---
+kind: notification
+name: Ops Slack
+channel_type: slack
+config:
+  webhook_url: "https://hooks.slack.com/services/T00/B00/XXX"
+---
 kind: check
 id: 42
 url: https://example.com/health

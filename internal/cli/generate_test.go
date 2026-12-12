@@ -113,9 +113,13 @@ func TestGenerateTerraformWritesFullOrg(t *testing.T) {
 	}
 
 	importsTF := readGenFile(t, dir, "imports.tf")
-	for _, want := range []string{"systeam_check", "systeam_notification_channel", "systeam_team"} {
+	for _, want := range []string{
+		"to = systeam_check.web\n  id = \"101\"",
+		"to = systeam_notification_channel.pager\n  id = \"202\"",
+		"to = systeam_team.platform\n  id = \"7:303\"",
+	} {
 		if !strings.Contains(importsTF, want) {
-			t.Fatalf("imports.tf missing import for %s: %s", want, importsTF)
+			t.Fatalf("imports.tf missing expected import block %q:\n%s", want, importsTF)
 		}
 	}
 	if got := strings.Count(importsTF, "import {"); got != 3 {

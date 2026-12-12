@@ -233,6 +233,30 @@ func TestRenderResourceSkipsMissingAndNilAttrs(t *testing.T) {
 	}
 }
 
+func TestRenderImportForKindCompositeTeam(t *testing.T) {
+	got, err := RenderImportForKind("team", "platform", 3, 7)
+	if err != nil {
+		t.Fatalf("RenderImportForKind(team): %v", err)
+	}
+	want := "import {\n  to = systeam_team.platform\n  id = \"7:3\"\n}"
+	if got != want {
+		t.Fatalf("RenderImportForKind(team) =\n%s\nwant\n%s", got, want)
+	}
+
+	gotCheck, err := RenderImportForKind("check", "web", 5, 7)
+	if err != nil {
+		t.Fatalf("RenderImportForKind(check): %v", err)
+	}
+	wantCheck := "import {\n  to = systeam_check.web\n  id = \"5\"\n}"
+	if gotCheck != wantCheck {
+		t.Fatalf("RenderImportForKind(check) =\n%s\nwant\n%s", gotCheck, wantCheck)
+	}
+
+	if _, err := RenderImportForKind("team", "platform", 3, 0); err == nil {
+		t.Fatal("RenderImportForKind(team, orgID=0): want error, got nil")
+	}
+}
+
 func containsString(list []string, s string) bool {
 	for _, item := range list {
 		if item == s {

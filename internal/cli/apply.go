@@ -11,8 +11,26 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
+	"github.com/systeampl/syschecks-cli/internal/output"
 	yaml "sigs.k8s.io/yaml"
 )
+
+type applyResult struct {
+	Kind   string
+	Action string
+	ID     any
+	Name   string
+	Item   map[string]any
+}
+
+func applyResultName(item map[string]any) string {
+	for _, key := range []string{"name", "slug", "label"} {
+		if s, ok := item[key].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
 
 // bodyFromFlagsAndFile builds a request body from an optional -f document
 // overlaid by any changed field flags: the file supplies a base
@@ -86,15 +104,52 @@ func newApplyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			structured := env.Format == "json" || env.Format == "yaml"
+			var rows []map[string]any
 			for i, doc := range splitYAMLDocs(b) {
 				if len(bytes.TrimSpace(doc)) == 0 {
 					continue
 				}
-				item, err := applyDoc(cmd, env, doc)
+				res, err := applyDoc(cmd, env, doc)
 				if err != nil {
+					if structured && len(rows) > 0 {
+						// apply is sequential and non-transactional: flush already-committed
+						// results to stdout so callers retain created/updated IDs even when a
+						// later document fails.
+						_ = renderTable(cmd.OutOrStdout(), env.Format, env.Quiet, env.NoColor, output.Table{
+							Cols: []string{"kind", "id", "action", "name"},
+							Rows: rows,
+						})
+					}
 					return clierr.Config("document %d: %v", i+1, err)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%v\n", item["id"])
+				if structured {
+					row := map[string]any{
+						"kind":   res.Kind,
+						"id":     res.ID,
+						"action": res.Action,
+					}
+					if res.Name != "" {
+						row["name"] = res.Name
+					}
+					rows = append(rows, row)
+					continue
+				}
+				if env.Quiet {
+					fmt.Fprintf(cmd.OutOrStdout(), "%v\n", res.ID)
+					continue
+				}
+				if res.Name != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s/%v %s (%s)\n", res.Kind, res.ID, res.Action, res.Name)
+				} else {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s/%v %s\n", res.Kind, res.ID, res.Action)
+				}
+			}
+			if structured {
+				return renderTable(cmd.OutOrStdout(), env.Format, env.Quiet, env.NoColor, output.Table{
+					Cols: []string{"kind", "id", "action", "name"},
+					Rows: rows,
+				})
 			}
 			return nil
 		},
@@ -140,7 +195,7 @@ func splitYAMLDocs(b []byte) [][]byte {
 // dispatches to createFn/updateFn depending on whether "id" is present. For
 // backwards compatibility with pre-v0.4.0 `get -o yaml` output, a 1-element
 // array document is unwrapped automatically.
-func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, error) {
+func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (*applyResult, error) {
 	var m map[string]any
 	if err := yaml.Unmarshal(doc, &m); err != nil {
 		var arr []map[string]any
@@ -180,12 +235,20 @@ func applyDoc(cmd *cobra.Command, env *cmdCtx, doc []byte) (map[string]any, erro
 			return nil, clierr.Config("%s does not support update", kind)
 		}
 		sanitizeUpdateSecrets(kind, body)
-		return r.updateFn(env, orgID, id, body)
+		item, err := r.updateFn(env, orgID, id, body)
+		if err != nil {
+			return nil, err
+		}
+		return &applyResult{Kind: kind, Action: "updated", ID: item["id"], Name: applyResultName(item), Item: item}, nil
 	}
 	if r.createFn == nil {
 		return nil, clierr.Config("%s does not support create", kind)
 	}
-	return r.createFn(env, orgID, body)
+	item, err := r.createFn(env, orgID, body)
+	if err != nil {
+		return nil, err
+	}
+	return &applyResult{Kind: kind, Action: "created", ID: item["id"], Name: applyResultName(item), Item: item}, nil
 }
 
 const backendSecretMask = "******"

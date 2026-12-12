@@ -94,6 +94,7 @@ var checkFields = []Field{
 	{Name: "dns-server", JSONKey: "dns_server", Kind: "string", Required: false, Help: "dns server"},
 	{Name: "dns-soa-alert-on-change", JSONKey: "dns_soa_alert_on_change", Kind: "bool", Required: false, Help: "dns soa alert on change"},
 	{Name: "dns-txt-monitoring-enabled", JSONKey: "dns_txt_monitoring_enabled", Kind: "bool", Required: false, Help: "dns txt monitoring enabled"},
+	{Name: "escalation-policy-id", JSONKey: "escalation_policy_id", Kind: "int", Required: false, Help: "escalation policy id"},
 	{Name: "flap-detection-enabled", JSONKey: "flap_detection_enabled", Kind: "bool", Required: false, Help: "flap detection enabled"},
 	{Name: "flap-threshold", JSONKey: "flap_threshold", Kind: "int", Required: false, Help: "flap threshold"},
 	{Name: "flap-window-minutes", JSONKey: "flap_window_minutes", Kind: "int", Required: false, Help: "flap window minutes"},

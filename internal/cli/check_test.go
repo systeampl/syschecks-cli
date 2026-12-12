@@ -324,6 +324,38 @@ func TestCheckCreatePostsCheckCreateBody(t *testing.T) {
 	}
 }
 
+func TestCheckCreateAndApplySendEscalationPolicyID(t *testing.T) {
+	api := newFakeAPI(t)
+	var bodies []map[string]any
+	api.OnRequest("POST", "/api/checks/", func(r *http.Request) (int, any) {
+		var b map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Fatalf("decoding check create body: %v", err)
+		}
+		bodies = append(bodies, b)
+		return 200, map[string]any{
+			"id": 43, "name": b["name"], "status": "UP",
+			"escalation_policy_id": b["escalation_policy_id"],
+			"created_at":           "2026-12-12T00:00:00Z", "updated_at": "2026-12-12T00:00:00Z", "uuid": "u43",
+		}
+	})
+
+	runCLIOut(t, "check", "create", "--name", "web-esc", "--project-id", "7", "--url", "https://example.com", "--escalation-policy-id", "1021")
+
+	manifest := writeTempFile(t, "check-esc.yaml", "kind: check\nname: web-esc-apply\nproject_id: 7\nurl: https://example.com\nescalation_policy_id: 1022\n")
+	runCLIOut(t, "apply", "-f", manifest)
+
+	if len(bodies) != 2 {
+		t.Fatalf("expected 2 POST /api/checks/ calls, got %d", len(bodies))
+	}
+	if bodies[0]["escalation_policy_id"] != float64(1021) {
+		t.Fatalf("check create escalation_policy_id = %#v, want 1021", bodies[0]["escalation_policy_id"])
+	}
+	if bodies[1]["escalation_policy_id"] != float64(1022) {
+		t.Fatalf("apply check escalation_policy_id = %#v, want 1022", bodies[1]["escalation_policy_id"])
+	}
+}
+
 // TestCheckCreateRequiresNameAndProjectID checks that CheckCreate's two
 // required fields (name, project_id) are enforced before the SDK is ever
 // called: create with neither is a clierr.Config error (exit code 2).

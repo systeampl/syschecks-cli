@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.5.2] - 2026-12-12
+
+### Fixed
+- **Check creation with `escalation_policy_id`:** Upgraded `github.com/systeampl/syschecks-go` to `v0.6.2` and added `--escalation-policy-id` to `check create`/`check update` so both `syschecks check create --escalation-policy-id <id>` and `syschecks apply -f` preserve `escalation_policy_id` on `POST /api/checks/`.
+
 ## [v0.5.1] - 2026-12-11
 
 ### Fixed

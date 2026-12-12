@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/systeampl/syschecks-cli/internal/clierr"
+	yaml "sigs.k8s.io/yaml"
 )
 
 // registerTestResource registers r in the package-level registry for the
@@ -361,5 +363,57 @@ func TestApplyOutputModesQuietAndJSON(t *testing.T) {
 	}
 	if _, hasName := rows[1]["name"]; hasName {
 		t.Fatalf("unnamed row[1] should omit name, got %#v", rows[1])
+	}
+}
+
+func TestApplyStructuredFlushesPartialSuccessOnLaterDocError(t *testing.T) {
+	setCrudTestEnv(t)
+	calls := 0
+	r := &Resource{
+		Name: "partial", Cols: []string{"id", "name"}, Org: OrgNone,
+		createFn: func(env *cmdCtx, o *int, b map[string]any) (map[string]any, error) {
+			calls++
+			if b["name"] == "boom" {
+				return nil, fmt.Errorf("simulated server failure")
+			}
+			return map[string]any{"id": 42, "name": b["name"]}, nil
+		},
+	}
+	registerTestResource(t, r)
+
+	doc := "kind: partial\nname: first-ok\n---\nkind: partial\nname: boom\n"
+	path := writeTempFile(t, "partial-fail.yaml", doc)
+
+	// JSON mode: document 2 fails (non-zero exit), stdout still emits valid JSON
+	// containing document 1's committed ID.
+	jsonOut, jsonErr, jsonCode := runCLISeparate(t, "apply", "-o", "json", "-f", path)
+	if jsonCode == 0 {
+		t.Fatalf("expected non-zero exit code on doc 2 failure, stdout=%q stderr=%q", jsonOut, jsonErr)
+	}
+	var jsonRows []map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &jsonRows); err != nil {
+		t.Fatalf("partial JSON stdout is not valid JSON: %v\nstdout=%q\nstderr=%q", err, jsonOut, jsonErr)
+	}
+	if len(jsonRows) != 1 || jsonRows[0]["kind"] != "partial" || jsonRows[0]["action"] != "created" || jsonRows[0]["name"] != "first-ok" {
+		t.Fatalf("partial JSON rows = %#v, want 1 row for first-ok", jsonRows)
+	}
+	if jsonRows[0]["id"] != float64(42) {
+		t.Fatalf("partial JSON id = %#v, want 42", jsonRows[0]["id"])
+	}
+
+	// YAML mode: same partial-flush guarantee.
+	yamlOut, yamlErr, yamlCode := runCLISeparate(t, "apply", "-o", "yaml", "-f", path)
+	if yamlCode == 0 {
+		t.Fatalf("expected non-zero exit code on doc 2 failure (yaml), stdout=%q stderr=%q", yamlOut, yamlErr)
+	}
+	var yamlRows []map[string]any
+	if err := yaml.Unmarshal([]byte(yamlOut), &yamlRows); err != nil {
+		t.Fatalf("partial YAML stdout is not valid YAML: %v\nstdout=%q\nstderr=%q", err, yamlOut, yamlErr)
+	}
+	if len(yamlRows) != 1 || yamlRows[0]["kind"] != "partial" || yamlRows[0]["action"] != "created" || yamlRows[0]["name"] != "first-ok" {
+		t.Fatalf("partial YAML rows = %#v, want 1 row for first-ok", yamlRows)
+	}
+	if yamlRows[0]["id"] != float64(42) {
+		t.Fatalf("partial YAML id = %#v, want 42", yamlRows[0]["id"])
 	}
 }

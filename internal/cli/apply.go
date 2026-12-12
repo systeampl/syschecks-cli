@@ -112,6 +112,15 @@ func newApplyCmd() *cobra.Command {
 				}
 				res, err := applyDoc(cmd, env, doc)
 				if err != nil {
+					if structured && len(rows) > 0 {
+						// apply is sequential and non-transactional: flush already-committed
+						// results to stdout so callers retain created/updated IDs even when a
+						// later document fails.
+						_ = renderTable(cmd.OutOrStdout(), env.Format, env.Quiet, env.NoColor, output.Table{
+							Cols: []string{"kind", "id", "action", "name"},
+							Rows: rows,
+						})
+					}
 					return clierr.Config("document %d: %v", i+1, err)
 				}
 				if structured {

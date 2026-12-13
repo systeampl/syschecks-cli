@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **`check get --show-secrets` and `http_headers`:** The SysChecks API now masks every custom header value as `********` in check responses, so `--show-secrets` prints header names with `********` values, never the real values. The flag help says so. `internal/cli/roundtrip_test.go` now uses the masked fixture.
+
 ## [v0.5.2] - 2026-12-12
 
 ### Fixed

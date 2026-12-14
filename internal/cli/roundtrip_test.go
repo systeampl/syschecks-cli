@@ -121,6 +121,8 @@ func TestRoundTripTeamGetYAMLToApplyUpdate(t *testing.T) {
 // TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply verifies that secret
 // fields returned by the API are omitted by default in `check get -o json|yaml`,
 // opt-in via `--show-secrets`, and never overwritten during `get | apply -f -`.
+// The API masks every custom header value as "********", so the fixture
+// mirrors that: `--show-secrets` prints header names with masked values.
 func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 	api := newFakeAPI(t)
 	api.On("GET", "/api/checks/56", 200, map[string]any{
@@ -129,7 +131,7 @@ func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 		"auth_bearer_token":    "super-secret-bearer",
 		"db_password":          "super-secret-db",
 		"ftp_password":         "super-secret-ftp",
-		"http_headers":         map[string]any{"Authorization": "Bearer hdr-secret"},
+		"http_headers":         map[string]any{"Authorization": "********"},
 		"http_form_login_data": map[string]any{"password": "form-secret"},
 		"api_scenario_secrets": map[string]any{"api_key": "scen-secret"},
 		"created_at":           "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "uuid": "u",
@@ -137,7 +139,7 @@ func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 
 	yamlOut := runCLIOut(t, "check", "get", "56", "-o", "yaml")
 	jsonOut := runCLIOut(t, "check", "get", "56", "-o", "json")
-	for _, secret := range []string{"super-secret-auth", "super-secret-bearer", "super-secret-db", "super-secret-ftp", "hdr-secret", "form-secret", "scen-secret"} {
+	for _, secret := range []string{"super-secret-auth", "super-secret-bearer", "super-secret-db", "super-secret-ftp", "Authorization", "form-secret", "scen-secret"} {
 		if strings.Contains(yamlOut, secret) || strings.Contains(jsonOut, secret) {
 			t.Fatalf("check get leaked secret %q by default", secret)
 		}
@@ -147,6 +149,9 @@ func TestCheckGetOmitsSecretsByDefaultAndPreservesOnApply(t *testing.T) {
 	shownOut := runCLIOut(t, "check", "get", "56", "-o", "json", "--show-secrets")
 	if !strings.Contains(shownOut, "super-secret-auth") || !strings.Contains(shownOut, "super-secret-db") {
 		t.Fatalf("check get --show-secrets did not include secret fields: %s", shownOut)
+	}
+	if !strings.Contains(shownOut, `"Authorization": "********"`) {
+		t.Fatalf("check get --show-secrets must print header names with the API's masked \"********\" values: %s", shownOut)
 	}
 
 	// Round-tripping the redacted YAML through apply must omit all secret fields

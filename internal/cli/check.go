@@ -275,7 +275,7 @@ func newCheckGetCmd() *cobra.Command {
 			return renderOne(env, checkGetCols, withKind("check", item))
 		},
 	}
-	c.Flags().BoolVar(&showSecrets, "show-secrets", false, "include secret fields (passwords, tokens, headers) in json/yaml output")
+	c.Flags().BoolVar(&showSecrets, "show-secrets", false, "include secret fields (passwords, tokens, headers) in json/yaml output; header values are always ******** (masked by the API)")
 	return c
 }
 

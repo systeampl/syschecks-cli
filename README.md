@@ -234,6 +234,19 @@ Every client-side command is bounded by `--timeout` (30s by default), so an unre
 
 `syschecks probe {http,dns,tls}` and `syschecks verify` talk directly to the target you point them at (via `net/http`, `net`, `crypto/tls`) — they do **not** go through the SysChecks API and need no configured context or token. `probe http --save` is the one exception: it uses the SDK to persist the probed URL as a monitored check, which does require a resolved context/token and `--project <id>`.
 
+## Learn more
+
+[SysChecks](https://syschecks.com) is uptime monitoring, status pages and on-call in one platform.
+
+- [SysChecks CLI documentation](https://syschecks.com/docs/cli)
+- [API reference](https://syschecks.com/docs/api)
+- [Uptime and API monitoring from 17 locations](https://syschecks.com/features/multi-location-monitoring)
+- [Status pages](https://syschecks.com/features/status-pages)
+- [On-call, escalations and incident management](https://syschecks.com/features/incident-management)
+- [SLA / SLO reporting](https://syschecks.com/docs/sla-slo)
+- [AI model deprecation and shutdown dates](https://syschecks.com/ai-model-shutdowns)
+- [Pricing](https://syschecks.com/pricing)
+
 ## Development
 
 ```bash

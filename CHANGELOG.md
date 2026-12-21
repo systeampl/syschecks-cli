@@ -2,16 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-21
+
 ### Added
 - **Run Now with a correlated result:** `check run <id|name>` (new aliases `checks` for the command and `run-now` for the verb, so `syschecks checks run-now 42 --wait` works) prints the queued run (`run_id`, `status`, `locations`). `--wait` now polls the run itself (`GET /api/checks/{id}/runs/{run_id}`) until `succeeded`, `failed` or `timeout` and prints its result (`UP`/`DOWN`/`DEGRADED`, response time, message or error). `-o json`/`-o yaml` print the full run, `-q` the run id.
 - **Exit code `4` for HTTP 429:** a refused run (check cooling down, previous run pending, per-user 5/min or per-organization 30/min Run Now limit) prints the server's message (adding `(try again in N s)` from `Retry-After` only when the message does not already say "Try again in") and exits 4; `-o json` errors carry `retry_after`.
 
 ### Changed
-- `check run --wait` exits `0` when the run's check is UP, `1` when it is DOWN or DEGRADED, `2` when the run failed or timed out, or no result arrived within `--timeout`. It no longer exits `3`: that code meant "result not correlated with the triggered run", which the run id now guarantees. `clierr.Uncorrelated` is removed.
+- **Breaking for scripts:** `check run --wait` exits `0` when the run's check is UP, `1` when it is DOWN or DEGRADED, `2` when the run failed or timed out, or no result arrived within `--timeout`. It no longer exits `3`: that code meant "result not correlated with the triggered run", which the run id now guarantees. `clierr.Uncorrelated` is removed.
 - `check run --timeout` defaults to `4m` (was `60s`): the server times a run on geo locations or private agents out after 3 minutes.
-- `github.com/systeampl/syschecks-go` bumped to the unreleased commit `9a88845ca7b0` (systeampl/syschecks-go#5: `GetCheckRun`, `WaitForCheckRun`, `Error.RetryAfter`). Switch to the tagged release (expected `v0.7.0`) before tagging this CLI. The SDK's new optional `params` argument on `NotificationChannels.UpdateChannel`/`DeleteChannel` is passed as `nil` (no behaviour change).
-
-### Changed
+- `github.com/systeampl/syschecks-go` upgraded to `v0.7.0` (`GetCheckRun`, `WaitForCheckRun`, `Error.RetryAfter`). The SDK's new optional `params` argument on `NotificationChannels.UpdateChannel`/`DeleteChannel` is passed as `nil` (no behaviour change).
 - **`check get --show-secrets` and `http_headers`:** The SysChecks API now masks every custom header value as `********` in check responses, so `--show-secrets` prints header names with `********` values, never the real values. The flag help says so. `internal/cli/roundtrip_test.go` now uses the masked fixture.
 
 ## [v0.5.2] - 2026-12-12

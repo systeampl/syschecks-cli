@@ -191,7 +191,7 @@ syschecks check update 42 -f check.yaml --interval 30
 ### Non-CRUD actions
 
 ```
-syschecks check run <id|name> [--wait] [--timeout <dur>]
+syschecks check run <id|name> [--wait] [--timeout <dur>]   # alias: checks run-now
 syschecks check pause <id|name>
 syschecks check resume <id|name>
 syschecks check test-alert <id|name>
@@ -207,6 +207,28 @@ syschecks agent list
 syschecks agent token
 syschecks agent delete <agent_id>   # alias: rm
 ```
+
+### Run Now
+
+`check run` (alias `run-now`; the `check` command also answers to `checks`) runs a check immediately through `POST /api/checks/{id}/run-now`:
+
+```
+$ syschecks checks run-now 42
+run_id                                check_id  status  locations
+0b6f2a3e-7d1c-4c8e-9a51-2f4d1e0c9b77  42        queued  5
+
+$ syschecks checks run-now 42 --wait --timeout 4m
+run_id                                check_id  status     result  response_time_ms  locations  detail
+0b6f2a3e-7d1c-4c8e-9a51-2f4d1e0c9b77  42        succeeded  UP      120               5          -
+Note: first result of 5 locations; the others report on the check within about a minute.
+```
+
+- `--wait` polls `GET /api/checks/{id}/runs/{run_id}` every 3 s until the run is `succeeded`, `failed` or `timeout`. The result belongs to this run (the run id correlates it), not to an overlapping scheduled probe.
+- `locations` is set for checks run by geo locations or private agents: the API reports the first location's result for the run; the other locations update the check within about a minute.
+- `--timeout` (default `4m`) bounds the whole wait including HTTP calls; the server itself times a run out after 3 minutes.
+- `-o json` / `-o yaml` print the full run object (`requested_at`, `finished_at`, `check_log_id`, ...); `-q` prints the run id.
+- The API refuses a run with HTTP 429 while the check is cooling down (its plan's minimum interval; at least 60 s for checks run on agents), while a previous run is pending, and past 5 requests a minute per user or 30 a minute per organization. The CLI prints the server's message (which says "Try again in N seconds"; the CLI adds `(try again in N s)` from `Retry-After` only when it does not) and exits `4`; with `-o json` the error object carries `retry_after` (seconds).
+- Heartbeat and paused checks cannot be run (exit `2` with the API's message).
 
 Incidents are addressed by the `(check_id, log_id)` pair the API uses, not a single id, so they don't fit the generic CRUD factory. Agents have no `create`/`get`: they self-register against the API using the token `agent token` mints, and there is no single-agent lookup endpoint.
 
@@ -224,9 +246,10 @@ Exit codes follow a fixed contract so `syschecks` composes cleanly in CI:
 | Code | Meaning |
 |------|---------|
 | `0`  | success |
-| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status) |
-| `2`  | everything else: config, auth, API, timeout, or usage errors |
-| `3`  | completed without run correlation (`check run --wait` observed a newer result, but `run-now` does not return a run token to prove it belongs to the triggered run) |
+| `1`  | an assertion/check failed on its own terms (e.g. `verify` got the wrong status, `check run --wait` finished with the check DOWN or DEGRADED) |
+| `2`  | everything else: config, auth, API, timeout, or usage errors (including a run that failed or timed out without a result) |
+| `3`  | retired: `check run --wait` used it before `run-now` returned a run id to correlate the result |
+| `4`  | refused with HTTP 429 (cooldown, pending run or rate limit): retry after the printed number of seconds |
 
 ## `probe` and `verify` are client-side
 

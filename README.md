@@ -227,7 +227,7 @@ Note: first result of 5 locations; the others report on the check within about a
 - `locations` is set for checks run by geo locations or private agents: the API reports the first location's result for the run; the other locations update the check within about a minute.
 - `--timeout` (default `4m`) bounds the whole wait including HTTP calls; the server itself times a run out after 3 minutes.
 - `-o json` / `-o yaml` print the full run object (`requested_at`, `finished_at`, `check_log_id`, ...); `-q` prints the run id.
-- The API refuses a run with HTTP 429 while the check is cooling down (its plan's minimum interval; at least 60 s for checks run on agents), while a previous run is pending, and past 5 requests a minute per user or 30 a minute per organization. The CLI prints the server's message plus `try again in N s` and exits `4`; with `-o json` the error object carries `retry_after` (seconds).
+- The API refuses a run with HTTP 429 while the check is cooling down (its plan's minimum interval; at least 60 s for checks run on agents), while a previous run is pending, and past 5 requests a minute per user or 30 a minute per organization. The CLI prints the server's message (which says "Try again in N seconds"; the CLI adds `(try again in N s)` from `Retry-After` only when it does not) and exits `4`; with `-o json` the error object carries `retry_after` (seconds).
 - Heartbeat and paused checks cannot be run (exit `2` with the API's message).
 
 Incidents are addressed by the `(check_id, log_id)` pair the API uses, not a single id, so they don't fit the generic CRUD factory. Agents have no `create`/`get`: they self-register against the API using the token `agent token` mints, and there is no single-agent lookup endpoint.

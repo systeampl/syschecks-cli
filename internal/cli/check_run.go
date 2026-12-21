@@ -13,11 +13,6 @@ import (
 	"github.com/systeampl/syschecks-go/models"
 )
 
-// checkRunPollInterval is how often `check run --wait` polls the run. The run
-// status endpoint allows 30 requests a minute. Var (not const) so tests can
-// shrink it.
-var checkRunPollInterval = syschecks.DefaultRunPollInterval
-
 var (
 	checkRunCols     = []string{"run_id", "check_id", "status", "locations"}
 	checkRunWaitCols = []string{"run_id", "check_id", "status", "result", "response_time_ms", "locations", "detail"}
@@ -74,7 +69,7 @@ seconds.`,
 				return clierr.Config("check %d: the API returned no run id to wait for", id)
 			}
 			run, err := env.SDK.Checks.WaitForCheckRun(ctx, id, started.RunId,
-				&syschecks.RunWaitOptions{Timeout: timeout, PollInterval: checkRunPollInterval})
+				&syschecks.RunWaitOptions{Timeout: timeout}) // polls every syschecks.DefaultRunPollInterval (3 s)
 			if err != nil {
 				if errors.Is(err, syschecks.ErrRunWaitTimeout) || ctx.Err() != nil {
 					last := "queued"
@@ -108,10 +103,11 @@ func runNowError(id int, err error) error {
 			detail = "rate limited"
 		}
 		secs := int(apiErr.RetryAfter.Round(time.Second) / time.Second)
-		if secs > 0 {
+		// The server's detail usually ends with "Try again in N seconds."; add the hint only when it does not.
+		if secs > 0 && !strings.Contains(strings.ToLower(detail), "try again in") {
 			return clierr.RateLimited(apiErr.RetryAfter, "run-now refused for check %d: %s (try again in %d s)", id, detail, secs)
 		}
-		return clierr.RateLimited(0, "run-now refused for check %d: %s", id, detail)
+		return clierr.RateLimited(apiErr.RetryAfter, "run-now refused for check %d: %s", id, detail)
 	}
 	return clierr.Config("running check %d: %v", id, err)
 }

@@ -10,13 +10,6 @@ import (
 
 const testRunID = "0b6f2a3e-7d1c-4c8e-9a51-2f4d1e0c9b77"
 
-func fastRunPoll(t *testing.T) {
-	t.Helper()
-	prev := checkRunPollInterval
-	checkRunPollInterval = 10 * time.Millisecond
-	t.Cleanup(func() { checkRunPollInterval = prev })
-}
-
 func queuedRun(checkID int, locations any) map[string]any {
 	return map[string]any{
 		"queued": true, "check_id": checkID, "check_type": "uptime", "run_id": testRunID, "status": "queued",
@@ -84,12 +77,10 @@ func TestCheckRunQuietPrintsRunID(t *testing.T) {
 }
 
 func TestCheckRunWaitUpExitsZero(t *testing.T) {
-	fastRunPoll(t)
 	api := newFakeAPI(t)
 	api.On("POST", "/api/checks/5/run-now", 200, queuedRun(5, nil))
 	polls := scriptedRuns(api, "5",
-		runState(5, "queued", nil),
-		runState(5, "running", nil),
+		runState(5, "running", nil), // one real 3 s poll interval (the SDK floor)
 		runState(5, "succeeded", map[string]any{"result": map[string]any{"status": "up", "response_time_ms": 120}}),
 	)
 
@@ -100,13 +91,12 @@ func TestCheckRunWaitUpExitsZero(t *testing.T) {
 	if !strings.Contains(stdout, "UP") || !strings.Contains(stdout, "120") || !strings.Contains(stdout, "succeeded") {
 		t.Fatalf("stdout = %q", stdout)
 	}
-	if *polls != 3 {
-		t.Fatalf("polls = %d, want 3", *polls)
+	if *polls != 2 {
+		t.Fatalf("polls = %d, want 2", *polls)
 	}
 }
 
 func TestCheckRunWaitDownExitsOne(t *testing.T) {
-	fastRunPoll(t)
 	api := newFakeAPI(t)
 	api.On("POST", "/api/checks/5/run-now", 200, queuedRun(5, 3))
 	scriptedRuns(api, "5", runState(5, "succeeded", map[string]any{
@@ -126,7 +116,6 @@ func TestCheckRunWaitDownExitsOne(t *testing.T) {
 }
 
 func TestCheckRunWaitServerTimeoutExitsTwo(t *testing.T) {
-	fastRunPoll(t)
 	api := newFakeAPI(t)
 	api.On("POST", "/api/checks/5/run-now", 200, queuedRun(5, 4))
 	msg := "No monitoring location reported a result within 3 minutes. The check still runs on its next regular cycle."
@@ -139,7 +128,6 @@ func TestCheckRunWaitServerTimeoutExitsTwo(t *testing.T) {
 }
 
 func TestCheckRunWaitClientTimeoutExitsTwo(t *testing.T) {
-	fastRunPoll(t)
 	api := newFakeAPI(t)
 	api.On("POST", "/api/checks/5/run-now", 200, queuedRun(5, nil))
 	scriptedRuns(api, "5", runState(5, "running", nil))
@@ -182,8 +170,8 @@ func TestCheckRun429ExitsFourWithRetryAfter(t *testing.T) {
 	if code != 4 {
 		t.Fatalf("exit code = %d, want 4: stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "try again in 17 s") || !strings.Contains(stderr, detail) {
-		t.Fatalf("stderr = %q", stderr)
+	if !strings.Contains(stderr, detail) || strings.Contains(stderr, "try again in 17 s") {
+		t.Fatalf("stderr = %q, want the server detail once, without a second hint", stderr)
 	}
 }
 

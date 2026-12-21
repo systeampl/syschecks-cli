@@ -56,7 +56,7 @@ func TestCheckListReturnsEveryPage(t *testing.T) {
 func TestCheckNameResolvesBeyondTheFirstPage(t *testing.T) {
 	api := newFakeAPI(t)
 	pagedChecks(t, api, 501, 500)
-	api.On("POST", "/api/checks/500/run-now", 200, map[string]any{})
+	api.On("POST", "/api/checks/500/run-now", 200, queuedRun(500, nil))
 
 	out := runCLIOut(t, "check", "run", "check-500")
 

@@ -81,11 +81,16 @@ func execute(root *cobra.Command) int {
 
 // printErr writes err to cmd's stderr writer (os.Stderr in production,
 // unless overridden via SetErr): a `{"error":"..."}` line when the
-// --output global flag is "json", else a plain "Error: ..." line.
+// --output global flag is "json" (plus "retry_after" seconds for a
+// rate-limited request), else a plain "Error: ..." line.
 func printErr(cmd *cobra.Command, err error) {
 	w := cmd.ErrOrStderr()
 	if globalsFrom(cmd).Output == "json" {
-		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		payload := map[string]any{"error": err.Error()}
+		if wait, ok := clierr.RetryAfter(err); ok {
+			payload["retry_after"] = int(wait.Seconds())
+		}
+		b, _ := json.Marshal(payload)
 		fmt.Fprintln(w, string(b))
 		return
 	}

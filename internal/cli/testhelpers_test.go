@@ -120,21 +120,34 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if hasHandler {
 		status, body := h(r)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		if body != nil {
-			_ = json.NewEncoder(w).Encode(body)
-		}
+		writeFakeJSON(w, status, body)
 		return
 	}
 	if !ok {
 		http.Error(w, "no route registered for "+r.Method+" "+r.URL.Path, http.StatusNotFound)
 		return
 	}
+	writeFakeJSON(w, rt.status, rt.body)
+}
+
+// withHeaders is a fake API body that also sets response headers (e.g.
+// Retry-After on a 429).
+type withHeaders struct {
+	headers map[string]string
+	body    any
+}
+
+func writeFakeJSON(w http.ResponseWriter, status int, body any) {
+	if wh, ok := body.(withHeaders); ok {
+		for k, v := range wh.headers {
+			w.Header().Set(k, v)
+		}
+		body = wh.body
+	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(rt.status)
-	if rt.body != nil {
-		_ = json.NewEncoder(w).Encode(rt.body)
+	w.WriteHeader(status)
+	if body != nil {
+		_ = json.NewEncoder(w).Encode(body)
 	}
 }
 

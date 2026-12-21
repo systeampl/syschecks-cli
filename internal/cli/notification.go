@@ -75,14 +75,14 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			c, err := env.SDK.NotificationChannels.UpdateChannel(env.Ctx, id, b)
+			c, err := env.SDK.NotificationChannels.UpdateChannel(env.Ctx, id, nil, b)
 			if err != nil {
 				return nil, err
 			}
 			return toMap(c)
 		},
 		deleteFn: func(env *cmdCtx, _ *int, id int) error {
-			_, err := env.SDK.NotificationChannels.DeleteChannel(env.Ctx, id)
+			_, err := env.SDK.NotificationChannels.DeleteChannel(env.Ctx, id, nil)
 			return err
 		},
 	})

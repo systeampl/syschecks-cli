@@ -18,7 +18,11 @@ sudo mv syschecks /usr/local/bin/
 
 ### Homebrew
 
-_Coming soon_ (a `systeampl/homebrew-tap` is planned). For now use the prebuilt binary above or `go install`.
+```bash
+brew install systeampl/tap/syschecks
+```
+
+macOS and Linux, Intel and ARM. The formula lives in [systeampl/homebrew-tap](https://github.com/systeampl/homebrew-tap).
 
 ### Go install
 

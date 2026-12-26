@@ -67,6 +67,7 @@ func TestPostmortemRejectsUnknownChoices(t *testing.T) {
 		{"postmortem", "list", "--status", "open"},
 		{"postmortem", "export", "8", "--as", "docx"},
 		{"postmortem", "export", "8", "--audience", "public"},
+		{"postmortem", "export", "8", "--as", ""},
 		{"postmortem", "get", "eight"},
 		{"postmortem", "publish", "8"},
 		{"action-item", "list", "--status", "closed"},

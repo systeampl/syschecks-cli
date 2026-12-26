@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/systeampl/syschecks-cli/internal/clierr"
@@ -41,12 +42,12 @@ func orgAndID(cmd *cobra.Command, arg, what string) (env *cmdCtx, orgID, id int,
 	return env, orgID, id, nil
 }
 
-// checkChoice rejects a value the API would ignore or refuse. Empty means no filter.
+// checkChoice rejects a value the API would ignore or refuse.
 func checkChoice(flag, value string, allowed ...string) error {
-	if value == "" || slices.Contains(allowed, value) {
+	if slices.Contains(allowed, value) {
 		return nil
 	}
-	return clierr.Config("invalid --%s %q: use one of %v", flag, value, allowed)
+	return clierr.Config("invalid --%s %q: use one of: %s", flag, value, strings.TrimPrefix(strings.Join(allowed, ", "), ", "))
 }
 
 // allPages calls fetch until a page is not full.
@@ -92,7 +93,7 @@ func newPostmortemListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkChoice("status", status, "draft", "in_review", "published"); err != nil {
+			if err := checkChoice("status", status, "", "draft", "in_review", "published"); err != nil {
 				return err
 			}
 			orgID, err := resolveOrgID(cmd, env)
@@ -248,7 +249,7 @@ func newActionItemListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkChoice("status", status, "open", "in_progress", "done"); err != nil {
+			if err := checkChoice("status", status, "", "open", "in_progress", "done"); err != nil {
 				return err
 			}
 			orgID, err := resolveOrgID(cmd, env)

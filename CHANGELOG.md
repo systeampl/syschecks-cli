@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-26
+
 ### Added
 - **Postmortems:** `postmortem list`, `get`, `export` (Markdown or PDF, internal or customer version), `publish` and `unpublish` (status page).
 - **Action items:** `action-item list` and `action-item jira`, which creates a Jira ticket with a Jira notification channel.
+
+### Changed
+- `github.com/systeampl/syschecks-go` upgraded to `v0.8.0`.
 
 ## [v0.6.0] - 2026-12-21
 

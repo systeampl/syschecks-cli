@@ -207,6 +207,14 @@ syschecks incident get <check_id> <log_id>
 syschecks incident acknowledge <check_id> <log_id> [--note <text>]   # alias: ack
 syschecks incident resolve <check_id> <log_id>
 
+syschecks postmortem list [--status draft|in_review|published]
+syschecks postmortem get <id>
+syschecks postmortem export <id> [--as md|pdf] [--audience internal|customer] [--file <path>]
+syschecks postmortem publish <id> --status-page <page_id> [--notify-subscribers]
+syschecks postmortem unpublish <id> --status-page <page_id>
+syschecks action-item list [--status open|in_progress|done] [--postmortem <id>]
+syschecks action-item jira <id> --channel <channel_id>   # Create a Jira ticket
+
 syschecks agent list
 syschecks agent token
 syschecks agent delete <agent_id>   # alias: rm

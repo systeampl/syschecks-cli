@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- **Postmortems:** `postmortem list`, `get`, `export` (Markdown or PDF, internal or customer version), `publish` and `unpublish` (status page).
+- **Action items:** `action-item list` and `action-item jira`, which creates a Jira ticket with a Jira notification channel.
+
 ## [v0.6.0] - 2026-12-21
 
 ### Added
